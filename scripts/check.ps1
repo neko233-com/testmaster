@@ -25,4 +25,4 @@ Write-Host '== mygo build ==' -ForegroundColor Cyan
 go tool mygo build
 if ($LASTEXITCODE -ne 0) { throw 'mygo build failed' }
 
-Write-Host 'OK — test, vet and build passed' -ForegroundColor Green
+Write-Host 'OK - test, vet and build passed' -ForegroundColor Green
