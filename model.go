@@ -10,31 +10,54 @@ import (
 const appID = "com.neko233.auroranotes"
 
 // Step is one command of a Maestro-style flow. Value is a text selector
-// unless ByID is set, in which case it is an element id.
+// unless ByID is set, in which case it is an element id. Point is a visual
+// selector such as "42.5%,73%" used when no stable text or id exists.
 type Step struct {
-	Kind  string
-	Value string
-	ByID  bool
+	Kind       string
+	Value      string
+	ByID       bool
+	Point      string
+	Direction  string
+	DurationMS int
+	Count      int
 }
 
 const (
-	stepLaunch = "launchApp"
-	stepTap    = "tapOn"
-	stepInput  = "inputText"
-	stepAssert = "assertVisible"
-	stepWait   = "waitForAnimationToEnd"
-	stepBack   = "back"
-	stepShot   = "takeScreenshot"
+	stepLaunch  = "launchApp"
+	stepTap     = "tapOn"
+	stepInput   = "inputText"
+	stepAssert  = "assertVisible"
+	stepAssertN = "assertNotVisible"
+	stepWait    = "waitForAnimationToEnd"
+	stepBack    = "back"
+	stepShot    = "takeScreenshot"
+	stepSwipe   = "swipe"
+	stepScroll  = "scroll"
+	stepErase   = "eraseText"
+	stepPress   = "pressKey"
 )
 
 func (s Step) Display() string {
 	switch s.Kind {
-	case stepLaunch, stepWait, stepBack:
+	case stepLaunch, stepWait, stepBack, stepScroll:
 		return s.Kind
-	case stepInput:
+	case stepInput, stepShot:
 		return strconv.Quote(s.Value)
-	case stepShot:
-		return strconv.Quote(s.Value)
+	case stepSwipe:
+		if s.DurationMS > 0 {
+			return fmt.Sprintf("%s · %d ms", s.Direction, s.DurationMS)
+		}
+		return s.Direction
+	case stepErase:
+		if s.Count > 0 {
+			return fmt.Sprintf("%d chars", s.Count)
+		}
+		return s.Kind
+	case stepPress:
+		return s.Value
+	}
+	if s.Point != "" {
+		return "point " + s.Point
 	}
 	if s.ByID {
 		return "#" + s.Value
@@ -45,35 +68,67 @@ func (s Step) Display() string {
 func (s Step) yamlLines() []string {
 	q := strconv.Quote(s.Value)
 	switch s.Kind {
-	case stepLaunch, stepWait, stepBack:
+	case stepLaunch, stepWait, stepBack, stepScroll:
 		return []string{"- " + s.Kind}
 	case stepTap:
+		if s.Point != "" {
+			return []string{"- tapOn:", "    point: " + strconv.Quote(s.Point)}
+		}
 		if s.ByID {
 			return []string{"- tapOn:", "    id: " + q}
 		}
 		return []string{"- tapOn: " + q}
-	case stepAssert:
-		if s.ByID {
-			return []string{"- assertVisible:", "    id: " + q}
+	case stepAssert, stepAssertN:
+		if s.Point != "" {
+			return []string{"- " + s.Kind + ":", "    point: " + strconv.Quote(s.Point)}
 		}
-		return []string{"- assertVisible: " + q}
+		if s.ByID {
+			return []string{"- " + s.Kind + ":", "    id: " + q}
+		}
+		return []string{"- " + s.Kind + ": " + q}
 	case stepInput:
 		return []string{"- inputText: " + q}
 	case stepShot:
 		return []string{"- takeScreenshot: " + q}
+	case stepSwipe:
+		lines := []string{"- swipe:", "    direction: " + strconv.Quote(s.Direction)}
+		if s.DurationMS > 0 {
+			lines = append(lines, fmt.Sprintf("    duration: %d", s.DurationMS))
+		}
+		return lines
+	case stepErase:
+		if s.Count > 0 {
+			return []string{fmt.Sprintf("- eraseText: %d", s.Count)}
+		}
+		return []string{"- eraseText"}
+	case stepPress:
+		return []string{"- pressKey: " + q}
 	}
 	return []string{"- " + s.Kind}
 }
 
 type flow struct {
 	Name  string
+	AppID string
 	Steps []Step
 }
 
 func (f flow) yaml() string {
+	return f.yamlWithApp(appID)
+}
+
+func (f flow) yamlWithApp(id string) string {
+	app := id
+	if f.AppID != "" {
+		app = f.AppID
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n", f.Name)
-	fmt.Fprintf(&b, "appId: %s\n---\n", appID)
+	if app == "" {
+		b.WriteString("appId: \"\"\n---\n")
+	} else {
+		fmt.Fprintf(&b, "appId: %s\n---\n", app)
+	}
 	if len(f.Steps) == 0 {
 		b.WriteString("# No steps yet — click an element in the device preview.\n")
 	}
