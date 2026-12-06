@@ -6,10 +6,15 @@ Native MyGo UI app. The interface is Go code drawn by the GPU via `github.com/eg
 
 ```powershell
 go tool mygo dev                 # hot reload
-go test ./...                    # headless view + engine tests
+go test ./...                    # headless view + engine + CLI + API tests
 go tool mygo vet                 # go vet + native UI lifetime checks
 go tool mygo build               # build/<os>-<arch>/
 $env:TESTMASTER_SHOT='1'; go test -run TestScreenshot ./...   # screenshots into build/
+$env:TESTMASTER_SHOT='1'; go test -run TestADBScreenshot ./... # live-screen screenshots
+go run . --devices               # adb device list
+go run . run --flow flows/x.yaml --app com.example --out artifacts
+go run . --install-adb           # download platform-tools into the user cache
+go run . --serve 127.0.0.1:8765  # headless local control API
 ```
 
 A task is done only when `go test ./...`, `go tool mygo vet` and `go tool mygo build` succeed.
@@ -25,11 +30,18 @@ A task is done only when `go test ./...`, `go tool mygo vet` and `go tool mygo b
 7. Use `c.Theme()` tokens for colors and spacing. The phone bezel is simulated hardware and stays constant.
 8. Keep `.agents/skills/mygo-maintenance/` and follow it when changing UI code.
 9. Do not change `mygo.json`'s `identifier` (`com.neko233.testmaster`) without being asked.
+10. ADB commands run off the UI thread. Never block the view with `exec` or `uiautomator dump`.
+11. Never commit `platform-tools`, screenshots, `artifacts/` or downloaded binaries; `.gitignore` owns them.
 
 ## Layout
 
-- `main.go` — app struct, view composition, recorder, runner, console.
-- `model.go` — steps, YAML, mock device, element tree.
-- `main_test.go` / `model_test.go` — verification.
+- `main.go` — app struct, view composition, recorder, mock runner, ADB run worker, live vision surface.
+- `model.go` — steps, flow YAML emitter, mock device, element tree.
+- `adb.go` — adb discovery/install, devices, screenshot, uiautomator XML, input, selector logic.
+- `adb_runner.go` — real-device execution, JSON/JUnit reports.
+- `flow_yaml.go` — Maestro-style YAML importer.
+- `cli.go` — headless runner, `--devices`, `--install-adb`, `--serve`.
+- `api.go` — localhost control API for external computer-use/vision agents.
+- `*_test.go` — view, engine, YAML, ADB XML, CLI end-to-end and API tests.
 
 Conventional Commits: `feat:`, `fix:`, `refactor:`, `chore:`.

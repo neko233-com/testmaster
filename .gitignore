@@ -1,4 +1,24 @@
+# Build output and MyGo cache
 /build/
 /.mygo/
+/dist/
 mygo_windows_*.syso
+*.syso
 /*.exe
+
+# Test runs, screenshots and reports
+/artifacts/
+/testdata/out/
+/preview*.png
+*.test
+*.out
+coverage.*
+*.log
+
+# Local tooling and machine state
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
