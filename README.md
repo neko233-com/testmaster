@@ -31,7 +31,7 @@ All drivers run the same Maestro-style YAML through the same runner, report form
 Requirements: Go 1.27+, Windows 10/11 for the Windows driver, Android SDK platform-tools for Android.
 
 ```powershell
-go tool mygo dev                 # hot reload while editing Go/YAML/locales
+go tool mygo dev                 # native hot reload while editing Go source
 go test ./...                    # headless view, engine, YAML, drivers, CLI, API
 go tool mygo vet                 # go vet + native UI lifetime checks
 go tool mygo build               # build/windows-amd64/
