@@ -1,0 +1,21 @@
+# Generic game APK smoke: no resource ids, no semantic nodes.
+# Cornucobia is a 25 MB open-source Godot 4 game (arm64), but the same flow
+# works for Unity/Cocos/Godot builds because it only uses OCR and points.
+appId: com.egothystical.cornucobia
+tags: [android, game, vision, smoke]
+---
+- launchApp
+- waitForAnimationToEnd
+- assertVisible:
+    text: "Credits"
+    timeout: 45000
+- takeScreenshot: game-menu
+- tapOn:
+    point: "46.3%,49.3%"
+- waitForAnimationToEnd
+- assertNotVisible:
+    text: "Credits"
+    timeout: 15000
+- tapOn:
+    point: "69.4%,66%"
+- takeScreenshot: game-play

@@ -22,7 +22,7 @@ go tool mygo vet
 if ($LASTEXITCODE -ne 0) { throw 'mygo vet failed' }
 
 Write-Host '== mygo build ==' -ForegroundColor Cyan
-go tool mygo build
+go tool mygo build -skip-installer -max-size 20
 if ($LASTEXITCODE -ne 0) { throw 'mygo build failed' }
 
 Write-Host 'OK - test, vet and build passed' -ForegroundColor Green

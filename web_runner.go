@@ -8,6 +8,23 @@ import (
 	"time"
 )
 
+func webAssertOnce(c *webClient, st Step) (bool, string) {
+	if st.Point != "" {
+		return true, "" // a point assertion on web means "the page is alive"
+	}
+	if _, err := c.Find(st); err == nil {
+		return true, ""
+	}
+	if !st.ByID {
+		if png, _, serr := c.Screenshot(); serr == nil {
+			if line, oerr := ocrFindLineInPNG(png, st.Value, st.Index); oerr == nil && line != nil {
+				return true, ""
+			}
+		}
+	}
+	return false, ""
+}
+
 // runWebFlow executes a flow in a Chromium page. DOM selectors are used when
 // present; canvas/WebGL games fall back to coordinates, OCR and screenshots.
 func runWebFlow(c *webClient, steps []Step, opts runOptions) RunReport {
@@ -152,30 +169,32 @@ func execWebStep(c *webClient, appURL string, st Step, shotDir string, index int
 		return true, "eraseText", ""
 
 	case stepAssert, stepAssertN:
-		found := false
-		if st.Point != "" {
-			found = true // a point assertion on web means "the page is alive"
-		} else {
-			_, err := c.Find(st)
-			found = err == nil
-			if !found && !st.ByID {
-				if png, _, serr := c.Screenshot(); serr == nil {
-					if line, oerr := ocrFindLineInPNG(png, st.Value, st.Index); oerr == nil && line != nil {
-						found = true
-					}
+		deadline := time.Time{}
+		if st.TimeoutMS > 0 {
+			deadline = time.Now().Add(time.Duration(st.TimeoutMS) * time.Millisecond)
+		}
+		for {
+			found, errMsg := webAssertOnce(c, st)
+			if errMsg != "" {
+				return false, st.Kind + " · " + errMsg, ""
+			}
+			if st.Kind == stepAssertN {
+				if !found {
+					return true, "assertNotVisible " + st.Display(), ""
+				}
+				if deadline.IsZero() || time.Now().After(deadline) {
+					return false, fmt.Sprintf("assertNotVisible %s — still visible", st.Display()), ""
+				}
+			} else {
+				if found {
+					return true, "assertVisible " + st.Display(), ""
+				}
+				if deadline.IsZero() || time.Now().After(deadline) {
+					return false, fmt.Sprintf("assertVisible %s — not found", st.Display()), ""
 				}
 			}
+			sleepStep(700 * time.Millisecond)
 		}
-		if st.Kind == stepAssertN {
-			if found {
-				return false, fmt.Sprintf("assertNotVisible %s — still visible", st.Display()), ""
-			}
-			return true, "assertNotVisible " + st.Display(), ""
-		}
-		if !found {
-			return false, fmt.Sprintf("assertVisible %s — not found", st.Display()), ""
-		}
-		return true, "assertVisible " + st.Display(), ""
 
 	case stepBack:
 		if err := c.Back(); err != nil {

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <!--
+    WiX 3 installer. Build with scripts/build-wix.ps1.
+    Only the release executable is packaged: no build cache, screenshots,
+    PDBs, icon copies or NSIS output.
+  -->
+  <Product Id="*"
+           Name="TestMaster Studio"
+           Language="1033"
+           Version="$(var.Version)"
+           Manufacturer="neko233"
+           UpgradeCode="7D9A4E2C-6B1F-4C8A-9E3D-2F5B8A1C4D67">
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perUser"
+             Platform="x64"
+             Description="TestMaster Studio - native UI test studio for Android, Windows and Web targets"
+             Comments="Pure Go / MyGo native UI. https://github.com/neko233-com/testmaster" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of TestMaster Studio is already installed."
+                  Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Property Id="ARPCOMMENTS" Value="Native UI test studio. No webview, no cgo." />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <UIRef Id="WixUI_InstallDir" />
+
+    <Feature Id="MainFeature" Title="TestMaster Studio" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLFOLDER" Name="TestMaster Studio">
+          <Component Id="MainExecutable" Guid="5C741484-CCE5-425C-8B7A-C4D64AC22212">
+            <File Id="TestMasterExe"
+                  Source="$(var.SourceDir)\TestMaster Studio.exe" />
+            <RegistryValue Root="HKCU"
+                           Key="Software\neko233\TestMasterStudio"
+                           Name="InstallDir"
+                           Type="string"
+                           Value="[INSTALLFOLDER]"
+                           KeyPath="yes" />
+            <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ProgramMenuDir" Name="TestMaster Studio">
+          <Component Id="StartMenuShortcut" Guid="770DEF00-BAF2-4C8E-95E8-CF64AE191B6A">
+            <Shortcut Id="StartMenuShortcut"
+                      Name="TestMaster Studio"
+                      Description="Native UI test studio"
+                      Target="[INSTALLFOLDER]TestMaster Studio.exe"
+                      WorkingDirectory="INSTALLFOLDER" />
+            <RemoveFolder Id="RemoveProgramMenuDir" On="uninstall" />
+            <RegistryValue Root="HKCU"
+                           Key="Software\neko233\TestMasterStudio"
+                           Name="StartMenu"
+                           Type="integer"
+                           Value="1"
+                           KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+  </Product>
+</Wix>

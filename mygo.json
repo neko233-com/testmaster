@@ -3,6 +3,7 @@
   "identifier": "com.neko233.testmaster",
   "version": "0.3.0",
   "out": "build",
+  "resourcesExclude": ["**/*.psd", "**/*.bak", "**/.DS_Store"],
   "i18n": { "dir": "locales", "source": "zh-Hans" },
   "ios": { "minimumSystemVersion": "17.0" },
   "android": { "minSdk": 26 }

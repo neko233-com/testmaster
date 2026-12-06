@@ -8,19 +8,46 @@ Native MyGo UI app. The interface is Go code drawn by the GPU via `github.com/eg
 go tool mygo dev                 # hot reload
 go test ./...                    # headless view + engine + drivers + CLI + API
 go tool mygo vet                 # go vet + native UI lifetime checks
-go tool mygo build               # build/<os>-<arch>/
+go tool mygo build -skip-installer -max-size 20 # build/<os>-<arch>/ (no NSIS)
 powershell -File scripts\check.ps1      # gofmt + test + vet + build (release gate)
-powershell -File scripts\build-all.ps1  # CGO_ENABLED=0: windows/amd64 + darwin/universal + linux/amd64
+powershell -File scripts\build-all.ps1  # CGO_ENABLED=0 cross-build + WiX MSI
+powershell -File scripts\build-wix.ps1  # Windows WiX MSI only
 powershell -File scripts\screenshots.ps1 # regenerate docs/preview*.png
 
+openspec list                    # active changes
+openspec validate --specs        # baseline spec check
+openspec validate --all          # changes + specs
+
 go run . run --driver adb --flow flows\android-settings-smoke.yaml --out artifacts
+go run . run --driver adb --flow flows\android-game-smoke.yaml --device emulator-5554 --app com.egothystical.cornucobia --out artifacts
 go run . run --driver windows --flow flows\windows-notepad-smoke.yaml --win-process notepad.exe --out artifacts
 go run . run --driver web --flow flows\web-smoke.yaml --web-url http://127.0.0.1:8899/web-smoke.html --out artifacts
 go run . run --driver appium --appium http://127.0.0.1:4723 --platform ios --app com.example.app --flow flows\login.yaml
 go run . --serve 127.0.0.1:8765  # headless local control API
 ```
 
-A task is done only when `go test ./...`, `go tool mygo vet` and `go tool mygo build` succeed. Never add GitHub Actions; releases are cross-built locally with `CGO_ENABLED=0`.
+A task is done only when `go test ./...`, `go tool mygo vet` and `go tool mygo build -skip-installer -max-size 20` succeed. Never add GitHub Actions; releases are cross-built locally with `CGO_ENABLED=0`.
+
+## OpenSpec
+
+`openspec/` is the source of truth. `openspec/specs/` describes current behavior; `openspec/changes/<id>/` holds proposal, delta specs, design and tasks.
+
+- New behavior starts as an OpenSpec change. Use `/openspec-propose` or write `openspec/changes/<id>/{proposal,design,tasks}.md` + `specs/<capability>/spec.md`.
+- Artifacts are zh-CN; keep structural headings and SHALL/MUST in English.
+- Implement tasks, tick checkboxes, run `openspec validate --all`, then archive with `/openspec-archive-change` or `openspec archive`.
+- Baseline capabilities: `studio-ui`, `device-drivers`, `flow-engine`, `i18n`, `packaging`.
+- Do not silently change behavior without updating the matching spec.
+
+## Parallel development: 20+ subagents
+
+Non-trivial work fans out to **20+ subagents by default**; the goal is speed without write conflicts.
+
+- Split by capability and file allowlist, not by vague topic. Each subagent gets one `openspec/changes/<id>` (or one baseline spec), the exact files it may touch, and one acceptance command.
+- Use 4–6 reviewer agents and 4–6 verifier agents in addition to implementation agents. Reviewers are read-only; verifiers run commands or inspect artifacts.
+- No two writers touch the same file. The MainAgent/Organizer owns integration, conflict resolution, commits and pushes.
+- Serial only for a one-file hotfix, an ordered migration, or work blocked on the single emulator/device.
+- A subagent returns: diff summary, commands run, evidence paths, open risks. No agent pushes or publishes.
+
 
 ## Rules
 
@@ -58,6 +85,9 @@ A task is done only when `go test ./...`, `go tool mygo vet` and `go tool mygo b
 - `cli.go` — headless multi-driver runner, `--devices`, `--install-adb`, `--serve`.
 - `api.go` — localhost control API for external computer-use/vision agents.
 - `locales/` — Chinese source catalog, English catalog, generated accessors.
-- `flows/` — runnable Android, Windows and Web smoke flows.
+- `flows/` — runnable Android, real Godot game, Windows and Web smoke flows.
+- `openspec/` — baseline specs and active change artifacts.
+- `packaging/wix/TestMaster.wxs` — WiX MSI definition; build with `scripts/build-wix.ps1`.
+- `scripts/` — local check, cross-build, WiX, screenshots.
 
 Conventional Commits: `feat:`, `fix:`, `refactor:`, `chore:`.

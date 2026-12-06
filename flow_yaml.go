@@ -451,6 +451,9 @@ func parseSelectorStep(kind string, val *yaml.Node) (Step, error) {
 		return Step{}, fmt.Errorf("line %d: %s needs text, id or point", val.Line, kind)
 	}
 	m := mapping(val)
+	if t, ok := m["timeout"]; ok {
+		st.TimeoutMS, _ = strconv.Atoi(strings.TrimSpace(scalarString(t)))
+	}
 	if v, ok := m["point"]; ok {
 		st.Point = strings.TrimSpace(scalarString(v))
 		return st, nil

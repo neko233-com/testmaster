@@ -201,47 +201,32 @@ func execADBStep(c *adbClient, appID string, st Step, shotDir string, index int)
 		return true, "eraseText", ""
 
 	case stepAssert, stepAssertN:
-		hier, err := c.Hierarchy()
-		if err != nil {
-			return false, st.Kind + " · hierarchy: " + err.Error(), ""
+		deadline := time.Time{}
+		if st.TimeoutMS > 0 {
+			deadline = time.Now().Add(time.Duration(st.TimeoutMS) * time.Millisecond)
 		}
-		found := false
-		if st.Point != "" {
-			w, h := hier.Width, hier.Height
-			if w == 0 || h == 0 {
-				w, h, err = c.ScreenSize()
-				if err != nil {
-					return false, st.Kind + " · " + err.Error(), ""
+		for {
+			found, errMsg := adbAssertOnce(c, st)
+			if errMsg != "" {
+				return false, st.Kind + " · " + errMsg, ""
+			}
+			if st.Kind == stepAssertN {
+				if !found {
+					return true, fmt.Sprintf("assertNotVisible %s", st.Display()), ""
+				}
+				if deadline.IsZero() || time.Now().After(deadline) {
+					return false, fmt.Sprintf("assertNotVisible %s — still visible", st.Display()), ""
+				}
+			} else {
+				if found {
+					return true, fmt.Sprintf("assertVisible %s", st.Display()), ""
+				}
+				if deadline.IsZero() || time.Now().After(deadline) {
+					return false, fmt.Sprintf("assertVisible %s — not found", st.Display()), ""
 				}
 			}
-			x, y, perr := parsePoint(st.Point, w, h)
-			if perr != nil {
-				return false, st.Kind + " · " + perr.Error(), ""
-			}
-			for _, el := range hier.Elements {
-				if el.Bounds.Contains(x, y) {
-					found = true
-					break
-				}
-			}
-		} else {
-			found = elementBySelector(hier.Elements, st) != nil
-			if !found && !st.ByID {
-				if line, oerr := ocrFindLine(c, st.Value, st.Index); oerr == nil && line != nil {
-					found = true
-				}
-			}
+			sleepStep(600 * time.Millisecond)
 		}
-		if st.Kind == stepAssertN {
-			if found {
-				return false, fmt.Sprintf("assertNotVisible %s — still visible", st.Display()), ""
-			}
-			return true, fmt.Sprintf("assertNotVisible %s", st.Display()), ""
-		}
-		if !found {
-			return false, fmt.Sprintf("assertVisible %s — not found", st.Display()), ""
-		}
-		return true, fmt.Sprintf("assertVisible %s", st.Display()), ""
 
 	case stepBack:
 		if err := c.Key("BACK"); err != nil {
@@ -369,6 +354,41 @@ func scrollSwipeVector(dir string, w, h int) (int, int, int, int) {
 	default:
 		return swipeVector("UP", w, h)
 	}
+}
+
+func adbAssertOnce(c *adbClient, st Step) (bool, string) {
+	hier, err := c.Hierarchy()
+	if err != nil {
+		return false, "hierarchy: " + err.Error()
+	}
+	if st.Point != "" {
+		w, h := hier.Width, hier.Height
+		if w == 0 || h == 0 {
+			w, h, err = c.ScreenSize()
+			if err != nil {
+				return false, err.Error()
+			}
+		}
+		x, y, perr := parsePoint(st.Point, w, h)
+		if perr != nil {
+			return false, perr.Error()
+		}
+		for _, el := range hier.Elements {
+			if el.Bounds.Contains(x, y) {
+				return true, ""
+			}
+		}
+		return false, ""
+	}
+	if elementBySelector(hier.Elements, st) != nil {
+		return true, ""
+	}
+	if !st.ByID {
+		if line, oerr := ocrFindLine(c, st.Value, st.Index); oerr == nil && line != nil {
+			return true, ""
+		}
+	}
+	return false, ""
 }
 
 func runADBFlow(c *adbClient, steps []Step, opts runOptions) RunReport {

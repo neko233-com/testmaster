@@ -8,6 +8,14 @@ import (
 	"time"
 )
 
+func appiumAssertOnce(c *appiumClient, st Step) (bool, string) {
+	if st.Point != "" {
+		return false, "point assertions need the ADB hierarchy or OCR"
+	}
+	_, err := appiumFind(c, st)
+	return err == nil, ""
+}
+
 // runAppiumFlow executes a flow against a real iOS device (XCUITest) or an
 // Android device through Appium/UiAutomator2.
 func runAppiumFlow(c *appiumClient, steps []Step, opts runOptions) RunReport {
@@ -231,21 +239,32 @@ func execAppiumStep(c *appiumClient, appID string, st Step, lastElement, shotDir
 		return true, "eraseText", "", id
 
 	case stepAssert, stepAssertN:
-		if st.Point != "" {
-			return false, st.Kind + " · point assertions need the ADB hierarchy or OCR", "", ""
+		deadline := time.Time{}
+		if st.TimeoutMS > 0 {
+			deadline = time.Now().Add(time.Duration(st.TimeoutMS) * time.Millisecond)
 		}
-		_, err := appiumFind(c, st)
-		found := err == nil
-		if st.Kind == stepAssertN {
-			if found {
-				return false, fmt.Sprintf("assertNotVisible %s — still visible", st.Display()), "", ""
+		for {
+			found, errMsg := appiumAssertOnce(c, st)
+			if errMsg != "" {
+				return false, st.Kind + " · " + errMsg, "", ""
 			}
-			return true, "assertNotVisible " + st.Display(), "", ""
+			if st.Kind == stepAssertN {
+				if !found {
+					return true, "assertNotVisible " + st.Display(), "", ""
+				}
+				if deadline.IsZero() || time.Now().After(deadline) {
+					return false, fmt.Sprintf("assertNotVisible %s — still visible", st.Display()), "", ""
+				}
+			} else {
+				if found {
+					return true, "assertVisible " + st.Display(), "", ""
+				}
+				if deadline.IsZero() || time.Now().After(deadline) {
+					return false, fmt.Sprintf("assertVisible %s — not found", st.Display()), "", ""
+				}
+			}
+			sleepStep(700 * time.Millisecond)
 		}
-		if !found {
-			return false, fmt.Sprintf("assertVisible %s — not found", st.Display()), "", ""
-		}
-		return true, "assertVisible " + st.Display(), "", ""
 
 	case stepBack:
 		if err := c.Back(); err != nil {

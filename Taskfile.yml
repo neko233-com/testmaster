@@ -42,14 +42,19 @@ tasks:
       - go tool mygo generate
 
   build:
-    desc: Native build for this machine
+    desc: Native build for this machine (no NSIS)
     cmds:
-      - go tool mygo build
+      - go tool mygo build -skip-installer -max-size 20
 
   package:
-    desc: CGO_ENABLED=0 cross-build Windows, macOS and Linux locally
+    desc: CGO_ENABLED=0 cross-build Windows, macOS, Linux + WiX MSI
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-all.ps1
+
+  package:wix:
+    desc: Build only the WiX MSI from the current Windows exe
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-wix.ps1 -SkipAppBuild
 
   screenshots:
     desc: Regenerate docs screenshots

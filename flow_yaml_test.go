@@ -103,6 +103,31 @@ func TestParseLifecycleCommands(t *testing.T) {
 	}
 }
 
+func TestParseAssertTimeout(t *testing.T) {
+	raw := []byte(`appId: com.example
+---
+- assertVisible:
+    text: "Credits"
+    timeout: 45000
+- assertNotVisible:
+    text: "Credits"
+    timeout: 15000
+`)
+	f, err := parseFlowYAML(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Steps) != 2 {
+		t.Fatalf("steps = %+v", f.Steps)
+	}
+	if f.Steps[0].Kind != stepAssert || f.Steps[0].Value != "Credits" || f.Steps[0].TimeoutMS != 45000 {
+		t.Fatalf("assertVisible = %+v", f.Steps[0])
+	}
+	if f.Steps[1].Kind != stepAssertN || f.Steps[1].Value != "Credits" || f.Steps[1].TimeoutMS != 15000 {
+		t.Fatalf("assertNotVisible = %+v", f.Steps[1])
+	}
+}
+
 func TestParseRunFlowCycle(t *testing.T) {
 	dir := t.TempDir()
 	a := filepath.Join(dir, "a.yaml")

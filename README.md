@@ -28,16 +28,20 @@ All drivers run the same Maestro-style YAML through the same runner, report form
 
 ## Quick start
 
-Requirements: Go 1.27+, Windows 10/11 for the Windows driver, Android SDK platform-tools for Android.
+Requirements: Go 1.27+, Windows 10/11 for the Windows driver, Android SDK platform-tools for Android, and optionally the OpenSpec CLI 2.x for spec validation.
 
 ```powershell
 go tool mygo dev                 # native hot reload while editing Go source
 go test ./...                    # headless view, engine, YAML, drivers, CLI, API
 go tool mygo vet                 # go vet + native UI lifetime checks
-go tool mygo build               # build/windows-amd64/
+go tool mygo build -skip-installer # build/windows-amd64/ (WiX MSI built separately)
 ```
 
 `go tool mygo dev` watches the project and rebuilds the native window on save. There is no separate web dev server and no browser shell.
+
+### Install on Windows
+
+Download `testmaster-studio-<version>-amd64.msi` from [Releases](https://github.com/neko233-com/testmaster/releases), double-click it, and follow the WiX wizard. It installs per-user under `%LOCALAPPDATA%\TestMaster Studio`; no admin rights are needed. The MSI is not code-signed yet, so Windows SmartScreen may ask for confirmation.
 
 ### Local cross-compilation (no GitHub Actions)
 
@@ -47,16 +51,17 @@ The repository intentionally has **no GitHub Actions**. MyGo is pure Go, so the 
 powershell -File scripts\build-all.ps1
 # equivalent:
 $env:CGO_ENABLED = '0'
-go tool mygo build -platform windows/amd64,darwin/universal,linux/amd64
+go tool mygo build -skip-installer -platform windows/amd64,darwin/universal,linux/amd64
+powershell -File scripts\build-wix.ps1
 ```
 
 Outputs:
 
-- `build/windows-amd64/TestMaster Studio.exe` + NSIS setup
+- `build/windows-amd64/TestMaster Studio.exe` + `testmaster-studio-<version>-amd64.msi` (WiX)
 - `build/darwin-universal/TestMaster Studio.app` (DMG needs macOS)
 - `build/linux-amd64/testmaster-studio` + `.deb` / `.rpm` / `.tar.gz`
 
-`scripts/check.ps1` is the local gate: gofmt, `go test`, `mygo vet`, native build. `Taskfile.yml` only orchestrates; packaging stays in `mygo build`.
+Windows ships **only the WiX MSI**. NSIS is skipped on purpose (`-skip-installer`): it saves the NSIS download/build step, keeps the package to the release exe only, and avoids a second installer format. The MSI is per-user (`InstallScope=perUser`), installs under `%LOCALAPPDATA%\TestMaster Studio`, needs no elevation, and contains exactly one file plus the Start-menu shortcut. WiX is cached under `%LOCALAPPDATA%\TestMaster\wix314`, never in the repo. `scripts/check.ps1` is the local gate: gofmt, `go test`, `mygo vet`, native build with a 20 MB size budget. `Taskfile.yml` only orchestrates.
 
 ## Headless flows
 
@@ -65,6 +70,10 @@ Android:
 ```powershell
 go run . run --driver adb --flow flows\android-settings-smoke.yaml `
   --device emulator-5554 --app com.android.settings --out artifacts
+
+# engine-agnostic game APK: OCR + point only
+go run . run --driver adb --flow flows\android-game-smoke.yaml `
+  --device emulator-5554 --app com.egothystical.cornucobia --out artifacts
 ```
 
 Windows:
@@ -142,6 +151,27 @@ Maestro orchestration is supported in the importer: `tags`, `runFlow` (file or i
 
 OCR uses the built-in Windows OCR engine (`Windows.Media.Ocr`) through PowerShell; no model download, no extra binary. Android OCR runs on the PC against the PNG, so the phone needs nothing.
 
+### Real game APK proof
+
+`flows/android-game-smoke.yaml` runs against [Cornucobia](https://github.com/etherealxx/cornucobia), a small open-source Godot 4 game. The APK exposes no useful resource ids and draws the whole menu into one surface; the flow only uses OCR and points:
+
+```yaml
+appId: com.egothystical.cornucobia
+---
+- launchApp
+- assertVisible: { text: "Credits", timeout: 45000 }
+- takeScreenshot: game-menu
+- tapOn: { point: "46.3%,49.3%" }
+- assertNotVisible: { text: "Credits", timeout: 15000 }
+- takeScreenshot: game-play
+```
+
+Local result: **9/9 PASS**, 38.5 s, Android 15 emulator. The same flow structure works for Unity, Cocos, Godot or any APK that renders pixels; TestMaster never asks which engine built it.
+
+![Game menu found by OCR](docs/game-menu.png)
+
+![Gameplay after a point tap](docs/game-play.png)
+
 ## i18n
 
 The UI is natively bilingual with MyGo catalogs:
@@ -152,6 +182,17 @@ The UI is natively bilingual with MyGo catalogs:
 - The top bar language button switches at runtime; the choice persists through MyGo's locale store.
 
 `locales/catalog_test.go` pins Chinese strings; UI tests assert Chinese labels. English is kept catalog-complete but is not part of the acceptance gate.
+
+## OpenSpec
+
+Behavior is specified before it changes. `openspec/specs/` holds the current contract for `studio-ui`, `device-drivers`, `flow-engine`, `i18n` and `packaging`; new work starts as a change under `openspec/changes/`.
+
+```powershell
+openspec list                 # active changes
+openspec validate --all       # changes + baseline specs
+```
+
+Artifacts are written in Chinese; OpenSpec headings and SHALL/MUST stay in English. The same contract is in `AGENTS.md`, including the 20+ subagent fan-out rule: capability-based slices, explicit file allowlists, no two writers on one file, reviewers read-only, verifiers run the acceptance command, and only the MainAgent integrates, commits and publishes.
 
 ## Local control API
 
@@ -190,8 +231,10 @@ This is the bridge for an external computer-use or vision agent: grab `/v1/scree
 | `cli.go` | Headless multi-driver runner, `--devices`, `--install-adb`, `--serve` |
 | `api.go` | Local HTTP control API |
 | `locales/` | Chinese source catalog, English catalog, generated accessors |
-| `flows/` | Runnable smoke flows for Android, Windows and Web |
-| `scripts/` | Local check, CGO_ENABLED=0 cross-build, screenshots |
+| `flows/` | Runnable smoke flows for Android, a real Godot game, Windows and Web |
+| `openspec/` | Baseline specs and active change artifacts |
+| `packaging/wix/` | WiX MSI definition |
+| `scripts/` | Local check, CGO_ENABLED=0 cross-build, WiX MSI, screenshots |
 
 ## Design constraints
 
@@ -216,6 +259,7 @@ This is the bridge for an external computer-use or vision agent: grab `/v1/scree
 | Target | Flow | Result |
 |---|---|---|
 | Android 15 emulator | `flows/android-settings-smoke.yaml` | 7/7 PASS |
+| Android 15 emulator + Godot game APK | `flows/android-game-smoke.yaml` | 9/9 PASS, 38.5 s |
 | Windows Notepad | `flows/windows-notepad-smoke.yaml` | 5/5 PASS |
 | Web DOM + canvas | `flows/web-smoke.yaml` | 9/9 PASS |
 

@@ -3,16 +3,27 @@
 /.mygo/
 /dist/
 /.task/
+/.tools/
+/.cache/
+/packaging/wix/obj/
 mygo_windows_*.syso
 *.syso
-/*.exe
+*.wixobj
+*.wixpdb
+*.wixlib
 *.msi
+*.msix
+*.msixbundle
+*.appx
+*.appxbundle
+*.cab
 *.dmg
 *.deb
 *.rpm
 *.AppImage
 *.snap
 *.pkg.tar.zst
+/*.exe
 
 # Test runs, screenshots and reports
 /artifacts/

@@ -8,6 +8,36 @@ import (
 	"time"
 )
 
+func windowsAssertOnce(c *windowsClient, st Step) (bool, string) {
+	w, err := c.Window()
+	if err != nil {
+		return false, err.Error()
+	}
+	if st.Point != "" {
+		x, y, perr := parsePoint(st.Point, w.Width, w.Height)
+		if perr != nil {
+			return false, perr.Error()
+		}
+		for _, el := range w.Elements {
+			if el.Bounds.Contains(x, y) {
+				return true, ""
+			}
+		}
+		return false, ""
+	}
+	if elementBySelector(w.Elements, st) != nil {
+		return true, ""
+	}
+	if !st.ByID {
+		if png, _, serr := c.Screenshot(); serr == nil {
+			if line, oerr := ocrFindLineInPNG(png, st.Value, st.Index); oerr == nil && line != nil {
+				return true, ""
+			}
+		}
+	}
+	return false, ""
+}
+
 // runWindowsFlow executes a flow against a desktop window. It is engine
 // agnostic: UI Automation is an accelerator, the screenshot is ground truth.
 func runWindowsFlow(c *windowsClient, steps []Step, opts runOptions) RunReport {
@@ -180,42 +210,32 @@ func execWindowsStep(c *windowsClient, appID string, st Step, shotDir string, in
 		return true, "eraseText", ""
 
 	case stepAssert, stepAssertN:
-		w, err := c.Window()
-		if err != nil {
-			return false, st.Kind + " · " + err.Error(), ""
+		deadline := time.Time{}
+		if st.TimeoutMS > 0 {
+			deadline = time.Now().Add(time.Duration(st.TimeoutMS) * time.Millisecond)
 		}
-		found := false
-		if st.Point != "" {
-			x, y, perr := parsePoint(st.Point, w.Width, w.Height)
-			if perr != nil {
-				return false, st.Kind + " · " + perr.Error(), ""
+		for {
+			found, errMsg := windowsAssertOnce(c, st)
+			if errMsg != "" {
+				return false, st.Kind + " · " + errMsg, ""
 			}
-			for _, el := range w.Elements {
-				if el.Bounds.Contains(x, y) {
-					found = true
-					break
+			if st.Kind == stepAssertN {
+				if !found {
+					return true, "assertNotVisible " + st.Display(), ""
+				}
+				if deadline.IsZero() || time.Now().After(deadline) {
+					return false, fmt.Sprintf("assertNotVisible %s — still visible", st.Display()), ""
+				}
+			} else {
+				if found {
+					return true, "assertVisible " + st.Display(), ""
+				}
+				if deadline.IsZero() || time.Now().After(deadline) {
+					return false, fmt.Sprintf("assertVisible %s — not found", st.Display()), ""
 				}
 			}
-		} else {
-			found = elementBySelector(w.Elements, st) != nil
-			if !found && !st.ByID {
-				if png, _, serr := c.Screenshot(); serr == nil {
-					if line, oerr := ocrFindLineInPNG(png, st.Value, st.Index); oerr == nil && line != nil {
-						found = true
-					}
-				}
-			}
+			sleepStep(700 * time.Millisecond)
 		}
-		if st.Kind == stepAssertN {
-			if found {
-				return false, fmt.Sprintf("assertNotVisible %s — still visible", st.Display()), ""
-			}
-			return true, "assertNotVisible " + st.Display(), ""
-		}
-		if !found {
-			return false, fmt.Sprintf("assertVisible %s — not found", st.Display()), ""
-		}
-		return true, "assertVisible " + st.Display(), ""
 
 	case stepBack:
 		if err := c.Back(); err != nil {
