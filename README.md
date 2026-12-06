@@ -2,6 +2,8 @@
 
 A Maestro Studio-class mobile UI test studio, written in Go and drawn with [MyGo](https://github.com/egoist/mygo) native UI. The whole interface is GPU-drawn: no webview, no Bun, no TypeScript.
 
+[![CI](https://github.com/neko233-com/testmaster/actions/workflows/ci.yml/badge.svg)](https://github.com/neko233-com/testmaster/actions/workflows/ci.yml)
+
 ![TestMaster Studio](docs/preview.png)
 
 ## What it does
@@ -105,6 +107,8 @@ Supported commands: `launchApp`, `tapOn`, `inputText`, `eraseText`, `assertVisib
 5. **Refresh** re-captures both signals; a failed capture keeps the last good frame and shows the error.
 
 This is the practical loop for apps with custom drawing, games or WebView content where resource ids are missing: the screenshot is the ground truth, the hierarchy is an optional accelerator.
+
+![Element inspector on a real device](docs/preview-adb-elements.png)
 
 ## Local control API
 
