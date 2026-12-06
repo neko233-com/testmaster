@@ -15,6 +15,7 @@ func TestChineseSource(t *testing.T) {
 		{"StatusFail", zh.StatusFail(), "失败"},
 		{"TabElements", zh.TabElements(), "元素"},
 		{"AssertVisible", zh.AssertVisible(), "断言可见"},
+		{"StepsSuffix", zh.StepsSuffix(), "步"},
 	}
 	for _, c := range cases {
 		if c.got != c.want {
@@ -33,5 +34,8 @@ func TestEnglishCatalog(t *testing.T) {
 	}
 	if got := en.NoSteps(); got != "No steps yet" {
 		t.Errorf("English NoSteps() = %q", got)
+	}
+	if got := en.StepsSuffix(); got != "steps" {
+		t.Errorf("English StepsSuffix() = %q", got)
 	}
 }
