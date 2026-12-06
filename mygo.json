@@ -1,8 +1,9 @@
 {
   "name": "TestMaster Studio",
   "identifier": "com.neko233.testmaster",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "out": "build",
+  "i18n": { "dir": "locales", "source": "zh-Hans" },
   "ios": { "minimumSystemVersion": "17.0" },
   "android": { "minSdk": 26 }
 }

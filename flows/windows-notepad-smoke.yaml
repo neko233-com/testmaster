@@ -1,0 +1,11 @@
+# Windows Notepad smoke — works for any Win32/WinUI/Unity/Cocos/Godot window.
+# Point tap is used because the editor control name is localized.
+appId: notepad.exe
+tags: [windows, smoke]
+---
+- launchApp
+- tapOn:
+    point: "60%,55%"
+- inputText: "TestMaster Windows 验证"
+- assertVisible: "TestMaster Windows 验证"
+- takeScreenshot: windows-notepad

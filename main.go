@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
+	"github.com/neko233-com/testmaster/locales"
 )
 
 type logEntry struct {
@@ -69,6 +71,14 @@ type app struct {
 
 	elems   []UIElement
 	realSel string
+
+	ocrOn      bool
+	ocrLoading bool
+	ocrErr     string
+	ocrAt      time.Time
+	ocrLines   []OCRLine
+	ocrW       int
+	ocrH       int
 
 	api *apiHandle
 }
@@ -204,13 +214,13 @@ func (a *app) topBar(c *ui.Context) {
 
 		ui.Column(c).Gap(1).Children(func() {
 			ui.Text(c, "TestMaster").FontSize(15).Bold()
-			ui.Text(c, "MOBILE UI TEST STUDIO").FontSize(8).Bold().LetterSpacing(1.1).TextColor(t.TextMuted)
+			ui.Text(c, locales.AppTagline()).FontSize(8).Bold().LetterSpacing(1.1).TextColor(t.TextMuted)
 		})
 
 		ui.Text(c, "").Grow(1)
 
 		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, "DEVICE").FontSize(8).Bold().LetterSpacing(0.8).TextColor(t.TextMuted)
+			ui.Text(c, strings.ToUpper(locales.Device())).FontSize(8).Bold().LetterSpacing(0.8).TextColor(t.TextMuted)
 			if a.isADB() {
 				ui.Text(c, truncate(a.adbModel+" · "+a.adbSerial, 24)).Font("monospace").FontSize(10.5).TextColor(t.Accent)
 			} else {
@@ -220,16 +230,30 @@ func (a *app) topBar(c *ui.Context) {
 
 		a.statusPill(c)
 
+		langLabel := "EN"
+		if strings.HasPrefix(strings.ToLower(i18n.Locale()), "en") {
+			langLabel = "中文"
+		}
+		lang := ui.ButtonBase(c).Padding(3, 8).Radius(6)
+		lang.OnClick(func() {
+			if strings.HasPrefix(strings.ToLower(i18n.Locale()), "en") {
+				mygo.App.SetLocale("zh-Hans")
+			} else {
+				mygo.App.SetLocale("en")
+			}
+		})
+		lang.Children(func() { ui.Text(c, langLabel).FontSize(9.5).TextColor(t.TextMuted) })
+
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(4, 8).Radius(7).Background(t.SurfacePressed).Children(func() {
 			dot := ui.Box(c).Size(6, 6).Radius(3).Background(t.TextMuted)
 			if a.recording {
 				dot.Background(t.Danger)
 			}
-			ui.Text(c, "Record").FontSize(10.5).TextColor(t.Text)
+			ui.Text(c, locales.Record()).FontSize(10.5).TextColor(t.Text)
 			ui.Switch(c, &a.recording)
 		})
 
-		run := ui.PrimaryButton(c, "▶  Run flow")
+		run := ui.PrimaryButton(c, locales.RunFlow())
 		run.Disabled(a.running || a.stepCount() == 0)
 		run.OnClick(func() { a.startRun() })
 	})
@@ -237,16 +261,16 @@ func (a *app) topBar(c *ui.Context) {
 
 func (a *app) statusPill(c *ui.Context) {
 	t := c.Theme()
-	label, color := "Mock online", t.Success
+	label, color := locales.MockOnline(), t.Success
 	if a.isADB() {
 		label = "ADB · " + truncate(a.adbSerial, 14)
 		color = t.Accent
 		if a.shotErr != "" {
-			label = "ADB · offline"
+			label = locales.AdbOffline()
 			color = t.Danger
 		}
 	} else if a.adbLoading {
-		label = "ADB scanning…"
+		label = locales.AdbScanning()
 		color = t.Warning
 	}
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(5, 8).Radius(6).Background(t.SurfacePressed).Children(func() {
@@ -262,7 +286,7 @@ func (a *app) sectionLabel(c *ui.Context, s string) {
 func (a *app) sidebar(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Width(226).FillHeight().Background(t.Surface).Border(1, t.Border).Padding(12).Gap(7).Children(func() {
-		a.sectionLabel(c, "Mock devices")
+		a.sectionLabel(c, locales.MockDevices())
 		a.mockDeviceRow(c, "Pixel 8", "Android 15 · 1080×2400")
 		a.mockDeviceRow(c, "iPhone 15", "iOS 18.2 · 1179×2556")
 
@@ -281,14 +305,14 @@ func (a *app) sidebar(c *ui.Context) {
 		ui.Divider(c)
 
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			a.sectionLabel(c, "Flows")
+			a.sectionLabel(c, locales.Flows())
 			ui.Text(c, "").Grow(1)
 			add := ui.ButtonBase(c).Size(20, 20).Radius(5).Center()
 			if add.Hovered() {
 				add.Background(t.SurfaceHover)
 			}
 			add.OnClick(func() {
-				a.flows = append(a.flows, flow{Name: fmt.Sprintf("Flow %d", len(a.flows)+1)})
+				a.flows = append(a.flows, flow{Name: fmt.Sprintf("%s %d", locales.FlowName(), len(a.flows)+1)})
 				a.active = len(a.flows) - 1
 				a.stepSel = -1
 				a.changed()
@@ -310,13 +334,13 @@ func (a *app) adbPanel(c *ui.Context) {
 	t := c.Theme()
 	if a.adbPath == "" {
 		ui.Column(c).FillWidth().Padding(7, 8).Gap(5).Radius(7).Background(t.SurfacePressed).Children(func() {
-			ui.Text(c, "platform-tools missing").FontSize(10.5).Bold()
-			ui.Text(c, "Download Google's adb to drive a real phone.").FontSize(8.5).TextColor(t.TextMuted)
+			ui.Text(c, locales.PlatformToolsMissing()).FontSize(10.5).Bold()
+			ui.Text(c, locales.DownloadADB()).FontSize(8.5).TextColor(t.TextMuted)
 			if a.adbInstallBusy {
 				ui.Text(c, a.adbInstallMsg).FontSize(8.5).TextColor(t.Accent)
 				return
 			}
-			btn := ui.PrimaryButton(c, "Install ADB")
+			btn := ui.PrimaryButton(c, locales.InstallADB())
 			btn.OnClick(func() { a.installADB() })
 			if a.adbInstallMsg != "" {
 				ui.Text(c, a.adbInstallMsg).FontSize(8.5).TextColor(t.Danger)
@@ -328,7 +352,7 @@ func (a *app) adbPanel(c *ui.Context) {
 	ui.Row(c).Padding(1, 4).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, truncate(a.adbPath, 29)).Font("monospace").FontSize(7.5).TextColor(t.TextMuted).Grow(1)
 		if a.adbLoading {
-			ui.Text(c, "scanning…").FontSize(8).TextColor(t.Warning)
+			ui.Text(c, locales.Scanning()).FontSize(8).TextColor(t.Warning)
 		}
 	})
 	if a.adbErr != "" {
@@ -336,8 +360,8 @@ func (a *app) adbPanel(c *ui.Context) {
 	}
 	if len(a.adbDevices) == 0 && !a.adbLoading {
 		ui.Column(c).Padding(5, 7).Gap(2).Radius(6).Background(t.SurfacePressed).Children(func() {
-			ui.Text(c, "No Android device").FontSize(10).Bold()
-			ui.Text(c, "USB debug + authorize this PC, then ↻.").FontSize(8.5).TextColor(t.TextMuted)
+			ui.Text(c, locales.NoAndroidDevice()).FontSize(10).Bold()
+			ui.Text(c, locales.UsbDebugHint()).FontSize(8.5).TextColor(t.TextMuted)
 		})
 	}
 	for _, d := range a.adbDevices {
@@ -409,7 +433,7 @@ func (a *app) flowRow(c *ui.Context, i int) {
 	row.Children(func() {
 		ui.Column(c).Grow(1).Gap(1).Children(func() {
 			ui.Text(c, truncate(a.flows[i].Name, 20)).FontSize(11.5)
-			ui.Textf(c, "%d steps", len(a.flows[i].Steps)).FontSize(9).TextColor(t.TextMuted)
+			ui.Textf(c, "%d %s", len(a.flows[i].Steps), locales.StepsSuffix()).FontSize(9).TextColor(t.TextMuted)
 		})
 		if i == a.active {
 			ui.Text(c, "●").FontSize(7).TextColor(t.Accent)
@@ -419,11 +443,11 @@ func (a *app) flowRow(c *ui.Context, i int) {
 
 func (a *app) runtimeCard(c *ui.Context) {
 	t := c.Theme()
-	title, app, desc := "MOCK RUNTIME", "Aurora Notes 2.4.0", "Flows replay in memory. No emulator needed."
+	title, app, desc := strings.ToUpper(locales.MockRuntime()), "Aurora Notes 2.4.0", locales.MockRuntimeDesc()
 	if a.isADB() {
-		title = "ADB RUNTIME"
+		title = strings.ToUpper(locales.AdbRuntime())
 		app = a.targetAppID()
-		desc = "PC drives the device. Screenshot + uiautomator vision."
+		desc = locales.AdbRuntimeDesc()
 	}
 	ui.Column(c).FillWidth().Padding(9).Gap(3).Radius(8).Background(t.SurfacePressed).Children(func() {
 		ui.Text(c, title).FontSize(8).Bold().LetterSpacing(0.8).TextColor(t.TextMuted)
@@ -442,11 +466,11 @@ func (a *app) workspace(c *ui.Context, root *mockNode) {
 		if a.isADB() {
 			title = a.adbModel
 			if title == "" {
-				title = "Android device"
+				title = locales.AndroidDevice()
 			}
 			sub = a.targetAppID()
 			if sub == "" {
-				sub = "set app id to launch/replay assertions"
+				sub = locales.SetAppIDHint()
 			}
 		}
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
@@ -476,7 +500,7 @@ func (a *app) workspace(c *ui.Context, root *mockNode) {
 				ui.Text(c, truncate(a.shotErr, 90)).FontSize(9).TextColor(t.Danger).Grow(1)
 				retry := ui.ButtonBase(c).Padding(2, 6).Radius(4).Background(t.Danger.Alpha(0.14))
 				retry.OnClick(func() { a.refreshADB() })
-				retry.Children(func() { ui.Text(c, "Retry").FontSize(9).TextColor(t.Danger) })
+				retry.Children(func() { ui.Text(c, locales.Retry()).FontSize(9).TextColor(t.Danger) })
 			})
 		}
 
@@ -485,15 +509,15 @@ func (a *app) workspace(c *ui.Context, root *mockNode) {
 			if a.recording {
 				dot.Background(t.Danger)
 			}
-			hint := "Recording — click any element to append a step"
+			hint := locales.RecordOnHint()
 			if !a.recording {
-				hint = "Record is off — clicks only drive the mock app"
+				hint = locales.RecordOffHint()
 			}
 			if a.isADB() {
 				if a.recording {
-					hint = "Vision control — click the live screen; taps snap to uiautomator nodes"
+					hint = locales.VisionRecordHint()
 				} else {
-					hint = "Vision control — clicks go straight to the device, nothing is recorded"
+					hint = locales.VisionHint()
 				}
 			}
 			ui.Text(c, hint).FontSize(9.5).TextColor(t.TextMuted)
@@ -504,21 +528,32 @@ func (a *app) workspace(c *ui.Context, root *mockNode) {
 func (a *app) liveToolbar(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		a.toggle(c, "Live", &a.live)
-		a.toggle(c, "Vision", &a.overlay)
+		a.toggle(c, locales.Live(), &a.live)
+		a.toggle(c, locales.Vision(), &a.overlay)
 
-		refresh := ui.Button(c, "Refresh")
+		ocr := ui.Button(c, "OCR")
+		ocr.OnClick(func() { a.toggleOCR() })
+		if a.ocrOn {
+			ocr.Background(t.Accent.Alpha(0.16)).TextColor(t.Accent)
+		}
+		if a.ocrLoading {
+			ui.Text(c, locales.ReadingText()).FontSize(8.5).TextColor(t.Warning)
+		} else if a.ocrErr != "" {
+			ui.Text(c, truncate(a.ocrErr, 30)).FontSize(8.5).TextColor(t.Danger)
+		}
+
+		refresh := ui.Button(c, locales.Refresh())
 		refresh.Disabled(a.shotLoading)
 		refresh.OnClick(func() { a.refreshADB() })
 		if a.shotLoading {
-			ui.Text(c, "capturing…").FontSize(8.5).TextColor(t.Warning)
+			ui.Text(c, locales.Capturing()).FontSize(8.5).TextColor(t.Warning)
 		} else if !a.shotAt.IsZero() {
 			ui.Text(c, a.shotAt.Format("15:04:05")).Font("monospace").FontSize(8.5).TextColor(t.TextMuted)
 		}
 
 		ui.Text(c, "").Grow(1)
 		ui.TextInput(c, &a.targetPkg).Placeholder("com.example.app").Width(168)
-		launch := ui.Button(c, "Launch")
+		launch := ui.Button(c, locales.Launch())
 		launch.Disabled(strings.TrimSpace(a.targetPkg) == "")
 		launch.OnClick(func() { a.launchReal() })
 	})
@@ -589,12 +624,12 @@ func (a *app) phoneLive(c *ui.Context) {
 			if a.shotBmp == nil || a.shotW == 0 || a.shotH == 0 {
 				ui.Column(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					if a.shotLoading {
-						ui.Text(c, "Capturing device…").FontSize(10).TextColor(t.TextMuted)
+						ui.Text(c, locales.CapturingDevice()).FontSize(10).TextColor(t.TextMuted)
 					} else if a.shotErr != "" {
-						ui.Text(c, "No signal").FontSize(12).Bold().TextColor(t.Danger)
+						ui.Text(c, locales.NoSignal()).FontSize(12).Bold().TextColor(t.Danger)
 						ui.Text(c, truncate(a.shotErr, 42)).FontSize(8.5).TextColor(t.TextMuted)
 					} else {
-						ui.Text(c, "Waiting for screenshot").FontSize(10).TextColor(t.TextMuted)
+						ui.Text(c, locales.WaitingScreenshot()).FontSize(10).TextColor(t.TextMuted)
 					}
 				})
 				return
@@ -634,6 +669,21 @@ func (a *app) phoneLive(c *ui.Context) {
 						}
 					}
 				}
+				if a.ocrOn {
+					for i, line := range a.ocrLines {
+						if i >= 80 || line.X2 <= line.X1 || line.Y2 <= line.Y1 {
+							continue
+						}
+						x := float32(line.X1) / float32(a.shotW) * dw
+						y := float32(line.Y1) / float32(a.shotH) * dh
+						w := float32(line.X2-line.X1) / float32(a.shotW) * dw
+						h := float32(line.Y2-line.Y1) / float32(a.shotH) * dh
+						if w < 2 || h < 2 {
+							continue
+						}
+						ui.Box(c.Key(fmt.Sprintf("ocr-%d", i))).Absolute().Left(x).Top(y).Width(w).Height(h).IgnoreInput(true).Border(0.8, t.Warning.Alpha(0.65)).Radius(1)
+					}
+				}
 				if sel := a.selectedReal(); sel != nil {
 					x := float32(sel.Bounds.X1) / float32(a.shotW) * dw
 					y := float32(sel.Bounds.Y1) / float32(a.shotH) * dh
@@ -655,6 +705,23 @@ func (a *app) selectedReal() *UIElement {
 		}
 	}
 	return nil
+}
+
+func ocrLineAt(lines []OCRLine, x, y int) *OCRLine {
+	var best *OCRLine
+	area := 1 << 30
+	for i := range lines {
+		line := &lines[i]
+		if x < line.X1 || x > line.X2 || y < line.Y1 || y > line.Y2 {
+			continue
+		}
+		a := (line.X2 - line.X1) * (line.Y2 - line.Y1)
+		if a > 0 && a < area {
+			best = line
+			area = a
+		}
+	}
+	return best
 }
 
 func (a *app) statusBar(c *ui.Context, hardware ui.Color) {
@@ -838,7 +905,7 @@ func (a *app) renderMock(c *ui.Context, n *mockNode) ui.Element {
 func (a *app) rightPanel(c *ui.Context, root *mockNode) {
 	t := c.Theme()
 	ui.Column(c).Width(372).FillHeight().Background(t.Surface).Border(1, t.Border).Padding(12).Gap(8).Children(func() {
-		ui.Tabs(c, &a.rightTab, "Flow", "YAML", "Elements").FillWidth()
+		ui.Tabs(c, &a.rightTab, locales.TabFlow(), "YAML", locales.TabElements()).FillWidth()
 		switch a.rightTab {
 		case 0:
 			a.flowTab(c)
@@ -854,13 +921,13 @@ func (a *app) flowTab(c *ui.Context) {
 	t := c.Theme()
 	f := a.activeFlow()
 	if f == nil {
-		ui.Text(c, "No flow selected.").FontSize(11).TextColor(t.TextMuted)
+		ui.Text(c, locales.FlowNoSelection()).FontSize(11).TextColor(t.TextMuted)
 		return
 	}
 
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.EditableText(c, &f.Name).FontSize(13).Bold().Grow(1)
-		ui.Textf(c, "%d steps", len(f.Steps)).FontSize(9).Bold().TextColor(t.TextMuted).Padding(2, 6).Radius(4).Background(t.SurfacePressed)
+		ui.Textf(c, "%d %s", len(f.Steps), locales.StepsSuffix()).FontSize(9).Bold().TextColor(t.TextMuted).Padding(2, 6).Radius(4).Background(t.SurfacePressed)
 	})
 
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -883,7 +950,7 @@ func (a *app) flowTab(c *ui.Context) {
 			a.stepSel = -1
 			a.changed()
 		})
-		clear.Children(func() { ui.Text(c, "Clear").FontSize(9).TextColor(t.TextMuted) })
+		clear.Children(func() { ui.Text(c, locales.Clear()).FontSize(9).TextColor(t.TextMuted) })
 
 		ui.Text(c, "").Grow(1)
 		if a.running {
@@ -895,8 +962,8 @@ func (a *app) flowTab(c *ui.Context) {
 		ui.Column(c).Grow(1).Center().Children(func() {
 			box := ui.Column(c).Padding(18).Gap(6).Radius(12).Border(1, t.Border).BorderStyle(ui.BorderDashed).AlignItems(ui.Center)
 			box.Children(func() {
-				ui.Text(c, "No steps yet").FontSize(12).Bold()
-				ui.Text(c, "Click any element in the device preview to append a tap step.").FontSize(9.5).TextColor(t.TextMuted)
+				ui.Text(c, locales.NoSteps()).FontSize(12).Bold()
+				ui.Text(c, locales.NoStepsHint()).FontSize(9.5).TextColor(t.TextMuted)
 			})
 		})
 		return
@@ -954,14 +1021,14 @@ func (a *app) yamlTab(c *ui.Context) {
 			importBtn.Background(t.SurfaceHover)
 		}
 		importBtn.OnClick(func() { a.importFlowDialog(c) })
-		importBtn.Children(func() { ui.Text(c, "Import").FontSize(9).TextColor(t.TextMuted) })
+		importBtn.Children(func() { ui.Text(c, locales.Import()).FontSize(9).TextColor(t.TextMuted) })
 
 		saveBtn := ui.ButtonBase(c).Padding(3, 7).Radius(5)
 		if saveBtn.Hovered() {
 			saveBtn.Background(t.SurfaceHover)
 		}
 		saveBtn.OnClick(func() { a.saveFlowDialog(c) })
-		saveBtn.Children(func() { ui.Text(c, "Save").FontSize(9).TextColor(t.TextMuted) })
+		saveBtn.Children(func() { ui.Text(c, locales.Save()).FontSize(9).TextColor(t.TextMuted) })
 
 		copyBtn := ui.ButtonBase(c).Padding(3, 8).Radius(5).Background(t.SurfacePressed)
 		if copyBtn.Hovered() {
@@ -969,9 +1036,9 @@ func (a *app) yamlTab(c *ui.Context) {
 		}
 		copyBtn.OnClick(func() {
 			c.WriteClipboard(a.flowYAML())
-			c.Toast("Flow YAML copied")
+			c.Toast(locales.CopyDone())
 		})
-		copyBtn.Children(func() { ui.Text(c, "Copy").FontSize(9).TextColor(t.Text) })
+		copyBtn.Children(func() { ui.Text(c, locales.Copy()).FontSize(9).TextColor(t.Text) })
 	})
 	ui.Divider(c)
 
@@ -992,7 +1059,7 @@ func (a *app) yamlTab(c *ui.Context) {
 func (a *app) importFlowDialog(c *ui.Context) {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent: a.win,
-		Title:  "Import Maestro flow",
+		Title:  locales.ImportTitle(),
 		Filters: []mygo.FileFilter{
 			{Name: "YAML flow", Extensions: []string{"yaml", "yml"}},
 			{Name: "All files", Extensions: []string{"*"}},
@@ -1001,12 +1068,7 @@ func (a *app) importFlowDialog(c *ui.Context) {
 	if err != nil || len(paths) == 0 {
 		return
 	}
-	raw, err := os.ReadFile(paths[0])
-	if err != nil {
-		c.Toast("Import failed: " + err.Error())
-		return
-	}
-	f, err := parseFlowYAML(raw)
+	f, err := parseFlowFile(paths[0])
 	if err != nil {
 		c.Toast("YAML: " + err.Error())
 		return
@@ -1018,7 +1080,7 @@ func (a *app) importFlowDialog(c *ui.Context) {
 	a.active = len(a.flows) - 1
 	a.stepSel = -1
 	a.changed()
-	c.Toast(fmt.Sprintf("Imported %d steps", len(f.Steps)))
+	c.Toast(locales.ImportDone())
 }
 
 func (a *app) saveFlowDialog(c *ui.Context) {
@@ -1028,7 +1090,7 @@ func (a *app) saveFlowDialog(c *ui.Context) {
 	}
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 		Parent:      a.win,
-		Title:       "Save Maestro flow",
+		Title:       locales.SaveTitle(),
 		DefaultPath: sanitizeFile(f.Name) + ".yaml",
 		Filters:     []mygo.FileFilter{{Name: "YAML flow", Extensions: []string{"yaml", "yml"}}},
 	})
@@ -1036,15 +1098,15 @@ func (a *app) saveFlowDialog(c *ui.Context) {
 		return
 	}
 	if err := os.WriteFile(path, []byte(a.flowYAML()), 0o644); err != nil {
-		c.Toast("Save failed: " + err.Error())
+		c.Toast(locales.SaveFailed() + ": " + err.Error())
 		return
 	}
-	c.Toast("Saved " + filepath.Base(path))
+	c.Toast(locales.Saved() + " " + filepath.Base(path))
 }
 
 func (a *app) elementsTab(c *ui.Context, root *mockNode) {
 	t := c.Theme()
-	ui.SearchField(c, &a.elemQuery).Placeholder("Filter elements").FillWidth()
+	ui.SearchField(c, &a.elemQuery).Placeholder(locales.FilterElements()).FillWidth()
 
 	if a.isADB() {
 		a.elementsTabReal(c)
@@ -1062,7 +1124,7 @@ func (a *app) elementsTab(c *ui.Context, root *mockNode) {
 
 	sel := findNode(root, a.selected)
 	if sel == nil {
-		ui.Text(c, "Select an element to inspect it.").FontSize(9.5).TextColor(t.TextMuted).Padding(3, 0)
+		ui.Text(c, locales.SelectElement()).FontSize(9.5).TextColor(t.TextMuted).Padding(3, 0)
 		return
 	}
 	a.selectedCard(c, sel)
@@ -1080,16 +1142,16 @@ func (a *app) elementsTabReal(c *ui.Context) {
 	}
 
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Textf(c, "%d uiautomator nodes", len(list)).FontSize(8.5).TextColor(t.TextMuted)
+		ui.Textf(c, "%d %s", len(list), locales.NodesSuffix()).FontSize(8.5).TextColor(t.TextMuted)
 		ui.Text(c, "").Grow(1)
 		if a.hierErr != "" {
-			ui.Text(c, "hierarchy error").FontSize(8.5).TextColor(t.Danger)
+			ui.Text(c, locales.HierarchyError()).FontSize(8.5).TextColor(t.Danger)
 		}
 	})
 	if len(list) == 0 {
 		ui.Column(c).Grow(1).Center().Children(func() {
-			ui.Text(c, "No hierarchy yet").FontSize(11).Bold()
-			ui.Text(c, "Connect a device and press Refresh.").FontSize(9).TextColor(t.TextMuted)
+			ui.Text(c, locales.NoHierarchy()).FontSize(11).Bold()
+			ui.Text(c, locales.ConnectDeviceHint()).FontSize(9).TextColor(t.TextMuted)
 		})
 	} else {
 		ui.Scroll(c).Grow(1).Children(func() {
@@ -1101,7 +1163,7 @@ func (a *app) elementsTabReal(c *ui.Context) {
 
 	sel := a.selectedReal()
 	if sel == nil {
-		ui.Text(c, "Select a node to tap it or turn it into an assertion.").FontSize(9).TextColor(t.TextMuted).Padding(3, 0)
+		ui.Text(c, locales.SelectNodeHint()).FontSize(9).TextColor(t.TextMuted).Padding(3, 0)
 		return
 	}
 	a.realSelectedCard(c, *sel)
@@ -1134,7 +1196,7 @@ func (a *app) realSelectedCard(c *ui.Context, sel UIElement) {
 	t := c.Theme()
 	ui.Column(c).FillWidth().Padding(9).Gap(4).Radius(8).Background(t.SurfacePressed).Children(func() {
 		ui.Row(c).Gap(6).Children(func() {
-			ui.Text(c, "VISION NODE").FontSize(8).Bold().LetterSpacing(0.8).TextColor(t.TextMuted)
+			ui.Text(c, locales.VisionNode()).FontSize(8).Bold().LetterSpacing(0.8).TextColor(t.TextMuted)
 			ui.Text(c, "").Grow(1)
 			ui.Text(c, shortClass(sel.Class)).Font("monospace").FontSize(8.5).TextColor(t.Accent)
 		})
@@ -1151,21 +1213,21 @@ func (a *app) realSelectedCard(c *ui.Context, sel UIElement) {
 		a.kv(c, "hint", truncate(selectorHint(sel, a.elems, a.shotW, a.shotH), 46))
 
 		ui.Row(c).Gap(6).Children(func() {
-			tap := ui.PrimaryButton(c, "Tap element")
+			tap := ui.PrimaryButton(c, locales.TapElement())
 			tap.OnClick(func() {
 				a.tapRealElement(sel)
 				if a.recording {
-					c.Toast("tapOn recorded")
+					c.Toast(locales.TapRecorded())
 				} else {
-					c.Toast("Tapped device")
+					c.Toast(locales.TappedDevice())
 				}
 			})
-			assert := ui.Button(c, "Assert visible")
+			assert := ui.Button(c, locales.AssertVisible())
 			assert.OnClick(func() {
 				st := stepForElement(stepAssert, sel, a.elems, a.shotW, a.shotH)
 				a.addStep(st)
 				a.changed()
-				c.Toast("assertVisible recorded")
+				c.Toast(locales.AssertRecorded())
 			})
 		})
 	})
@@ -1221,7 +1283,7 @@ func (a *app) selectedCard(c *ui.Context, sel *mockNode) {
 	t := c.Theme()
 	ui.Column(c).FillWidth().Padding(9).Gap(5).Radius(8).Background(t.SurfacePressed).Children(func() {
 		ui.Row(c).Gap(6).Children(func() {
-			ui.Text(c, "SELECTED").FontSize(8).Bold().LetterSpacing(0.8).TextColor(t.TextMuted)
+			ui.Text(c, locales.Selected()).FontSize(8).Bold().LetterSpacing(0.8).TextColor(t.TextMuted)
 			ui.Text(c, "").Grow(1)
 			ui.Text(c, sel.Kind).Font("monospace").FontSize(8.5).TextColor(t.Accent)
 		})
@@ -1230,21 +1292,21 @@ func (a *app) selectedCard(c *ui.Context, sel *mockNode) {
 			a.kv(c, "text", sel.Text)
 		}
 		ui.Row(c).Gap(6).Children(func() {
-			tap := ui.PrimaryButton(c, "Tap element")
+			tap := ui.PrimaryButton(c, locales.TapElement())
 			tap.OnClick(func() {
 				a.tapNode(sel)
 				if a.recording {
-					c.Toast("tapOn recorded")
+					c.Toast(locales.TapRecorded())
 				} else {
-					c.Toast("Tapped element")
+					c.Toast(locales.TappedElement())
 				}
 			})
-			assert := ui.Button(c, "Assert visible")
+			assert := ui.Button(c, locales.AssertVisible())
 			assert.OnClick(func() {
 				v, byID := a.selectorFor(sel)
 				a.addStep(Step{Kind: stepAssert, Value: v, ByID: byID})
 				a.changed()
-				c.Toast("assertVisible recorded")
+				c.Toast(locales.AssertRecorded())
 			})
 		})
 	})
@@ -1262,21 +1324,21 @@ func (a *app) console(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Height(152).FillWidth().Background(t.Surface).Border(1, t.Border).Padding(10).Gap(6).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Console").FontSize(11.5).Bold()
+			ui.Text(c, locales.Console()).FontSize(11.5).Bold()
 
-			status, color := "idle", t.TextMuted
+			status, color := locales.StatusIdle(), t.TextMuted
 			switch {
 			case a.running:
-				status, color = "running", t.Accent
+				status, color = locales.StatusRunning(), t.Accent
 			case a.result == "PASS":
-				status, color = "pass", t.Success
+				status, color = locales.StatusPass(), t.Success
 			case a.result == "FAIL":
-				status, color = "fail", t.Danger
+				status, color = locales.StatusFail(), t.Danger
 			}
 			ui.Text(c, strings.ToUpper(status)).FontSize(8.5).Bold().TextColor(color).Padding(2, 6).Radius(4).Background(color.Alpha(0.12))
 
 			if a.runTotal > 0 {
-				ui.Textf(c, "%d/%d steps · %d ms", a.runPassed+a.runFailed, a.runTotal, a.runDur.Milliseconds()).FontSize(9).TextColor(t.TextMuted)
+				ui.Textf(c, "%d/%d %s · %d ms", a.runPassed+a.runFailed, a.runTotal, locales.StepsSuffix(), a.runDur.Milliseconds()).FontSize(9).TextColor(t.TextMuted)
 			}
 
 			ui.Text(c, "").Grow(1)
@@ -1293,12 +1355,12 @@ func (a *app) console(c *ui.Context) {
 				a.runFailed = 0
 				a.changed()
 			})
-			clear.Children(func() { ui.Text(c, "Clear").FontSize(9).TextColor(t.TextMuted) })
+			clear.Children(func() { ui.Text(c, locales.Clear()).FontSize(9).TextColor(t.TextMuted) })
 		})
 
 		if len(a.logs) == 0 {
 			ui.Column(c).Grow(1).Center().Children(func() {
-				ui.Text(c, "Run a flow to stream tap, input and assertion results here.").FontSize(10).TextColor(t.TextMuted)
+				ui.Text(c, locales.ConsoleEmpty()).FontSize(10).TextColor(t.TextMuted)
 			})
 			return
 		}
@@ -1408,6 +1470,55 @@ func (a *app) installADB() {
 		if err == nil {
 			a.refreshDevices()
 		}
+	}()
+}
+
+func (a *app) toggleOCR() {
+	if !a.isADB() {
+		return
+	}
+	a.ocrOn = !a.ocrOn
+	if !a.ocrOn {
+		a.ocrLines = nil
+		a.ocrErr = ""
+		a.changed()
+		return
+	}
+	a.scanOCR()
+}
+
+func (a *app) scanOCR() {
+	if !a.isADB() || a.ocrLoading || a.win == nil {
+		return
+	}
+	client := a.adbClient()
+	serial := a.adbSerial
+	a.ocrLoading = true
+	a.ocrErr = ""
+	a.changed()
+	go func() {
+		raw, _, err := client.Screenshot()
+		var res OCRResult
+		if err == nil {
+			res, err = runOCR(raw)
+		}
+		a.win.Update(func() {
+			if a.adbSerial != serial {
+				return
+			}
+			a.ocrLoading = false
+			if err != nil {
+				a.ocrErr = err.Error()
+				a.ocrLines = nil
+			} else {
+				a.ocrLines = res.Lines
+				a.ocrW = res.Width
+				a.ocrH = res.Height
+				a.ocrAt = time.Now()
+				a.ocrErr = ""
+			}
+			a.changed()
+		})
 	}()
 }
 
@@ -1521,6 +1632,19 @@ func (a *app) onScreenTap(localX, localY, dw, dh float32) {
 		a.realSel = best.Key
 		a.tapRealElement(*best)
 		return
+	}
+
+	if a.ocrOn {
+		if line := ocrLineAt(a.ocrLines, ix, iy); line != nil {
+			cx := (line.X1 + line.X2) / 2
+			cy := (line.Y1 + line.Y2) / 2
+			point := fmt.Sprintf("%.1f%%,%.1f%%", float64(cx)/float64(a.shotW)*100, float64(cy)/float64(a.shotH)*100)
+			if a.recording {
+				a.addStep(Step{Kind: stepTap, Point: point})
+			}
+			a.tapDevice(cx, cy)
+			return
+		}
 	}
 
 	a.realSel = ""
@@ -1748,7 +1872,7 @@ func (a *app) runWorker(steps []Step, started time.Time) {
 		a.logs = append(a.logs, logEntry{
 			at:  time.Now(),
 			ok:  ok,
-			msg: fmt.Sprintf("%s · %d/%d steps · %d ms", a.result, a.runPassed, a.runTotal, a.runDur.Milliseconds()),
+			msg: fmt.Sprintf("%s · %d/%d %s · %d ms", a.result, a.runPassed, a.runTotal, locales.StepsSuffix(), a.runDur.Milliseconds()),
 		})
 	})
 }
@@ -1822,7 +1946,7 @@ func (a *app) runWorkerADB(steps []Step, client *adbClient, appID, serial, dir, 
 		a.logs = append(a.logs, logEntry{
 			at:  time.Now(),
 			ok:  rep.Status == "PASS",
-			msg: fmt.Sprintf("%s · %d/%d steps · %d ms", rep.Status, rep.Passed+rep.Failed, a.runTotal, rep.DurationMS),
+			msg: fmt.Sprintf("%s · %d/%d %s · %d ms", rep.Status, rep.Passed+rep.Failed, a.runTotal, locales.StepsSuffix(), rep.DurationMS),
 		})
 		if dir != "" {
 			a.logs = append(a.logs, logEntry{at: time.Now(), ok: rep.Status == "PASS", msg: "report · " + filepath.Join(dir, "report.json")})

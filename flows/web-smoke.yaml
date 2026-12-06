@@ -1,0 +1,13 @@
+# Web smoke — DOM 控件 + canvas 画面（OCR 兜底），适用于 Three.js/Phaser/Unity WebGL
+appId: http://127.0.0.1:8899/web-smoke.html
+tags: [web, smoke]
+---
+- launchApp
+- assertVisible: "TestMaster Web 验证"
+- tapOn: "name"
+- inputText: "Neko"
+- tapOn: "登录"
+- takeScreenshot: web-after-login
+- assertVisible: "欢迎 Neko"
+- assertVisible: "CANVAS READY"
+- takeScreenshot: web-smoke

@@ -14,7 +14,7 @@ func TestViewRenders(t *testing.T) {
 	a.active = 2 // empty flow: one "Sign in" on screen, none in the step list
 	tt := ui.NewTester(a.view, 1440, 920)
 
-	for _, s := range []string{"TestMaster", "Aurora Notes", "Sign in", "Login smoke", "Console"} {
+	for _, s := range []string{"TestMaster", "Aurora Notes", "Sign in", "Login smoke", "控制台"} {
 		if !tt.HasText(s) {
 			t.Errorf("missing %q", s)
 		}

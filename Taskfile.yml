@@ -1,0 +1,62 @@
+version: "3"
+
+# TestMaster Studio — pure Go, native MyGo. No GitHub Actions.
+# Requires: Go 1.27+, mygo (go tool), go-task optional.
+vars:
+  APP: TestMaster Studio
+
+tasks:
+  default:
+    desc: List tasks
+    cmds:
+      - task --list
+
+  dev:
+    desc: Hot reload (mygo dev watches Go, YAML, locales and resources)
+    cmds:
+      - go tool mygo dev
+
+  dev:en:
+    desc: Hot reload in English
+    cmds:
+      - go tool mygo dev -lang en
+
+  test:
+    desc: Headless view + engine tests
+    cmds:
+      - go test -count=1 ./...
+
+  vet:
+    desc: go vet + native UI lifetime checks
+    cmds:
+      - go tool mygo vet
+
+  check:
+    desc: Format, test, vet and native build gate
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
+
+  generate:
+    desc: Regenerate i18n catalog accessors
+    cmds:
+      - go tool mygo generate
+
+  build:
+    desc: Native build for this machine
+    cmds:
+      - go tool mygo build
+
+  package:
+    desc: CGO_ENABLED=0 cross-build Windows, macOS and Linux locally
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-all.ps1
+
+  screenshots:
+    desc: Regenerate docs screenshots
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/screenshots.ps1
+
+  clean:
+    desc: Remove generated build output
+    cmds:
+      - powershell -NoProfile -Command "Remove-Item -Recurse -Force build,dist -ErrorAction SilentlyContinue"

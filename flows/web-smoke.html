@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TestMaster Web 验证</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0f1115; color: #e8eaf0; margin: 0; display: grid; place-items: center; min-height: 100vh; }
+  main { width: 680px; padding: 32px; }
+  h1 { font-size: 28px; }
+  input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #3a4150; background: #171a21; color: #fff; }
+  button { margin-top: 12px; padding: 10px 22px; border-radius: 8px; border: 0; background: #6d8cff; color: #fff; font-weight: 600; }
+  #result { min-height: 32px; color: #8ef0b0; font-size: 22px; }
+  canvas { margin-top: 20px; border-radius: 10px; background: #171a21; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TestMaster Web 验证</h1>
+  <p>DOM 控件、输入与画布 OCR 的端到端 smoke。</p>
+  <input id="name" placeholder="输入名字">
+  <button id="login" type="button">登录</button>
+  <p id="result"></p>
+  <canvas id="game" width="640" height="180"></canvas>
+</main>
+<script>
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#171a21';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#ffd166';
+  ctx.font = 'bold 42px system-ui, sans-serif';
+  ctx.fillText('CANVAS READY', 48, 108);
+  document.getElementById('login').addEventListener('click', () => {
+    const name = document.getElementById('name').value.trim() || 'guest';
+    document.getElementById('result').textContent = '欢迎 ' + name;
+  });
+</script>
+</body>
+</html>

@@ -20,27 +20,40 @@ type Step struct {
 	Direction  string
 	DurationMS int
 	Count      int
+	Index      int
+	TimeoutMS  int
 }
 
 const (
-	stepLaunch  = "launchApp"
-	stepTap     = "tapOn"
-	stepInput   = "inputText"
-	stepAssert  = "assertVisible"
-	stepAssertN = "assertNotVisible"
-	stepWait    = "waitForAnimationToEnd"
-	stepBack    = "back"
-	stepShot    = "takeScreenshot"
-	stepSwipe   = "swipe"
-	stepScroll  = "scroll"
-	stepErase   = "eraseText"
-	stepPress   = "pressKey"
+	stepLaunch   = "launchApp"
+	stepTap      = "tapOn"
+	stepInput    = "inputText"
+	stepAssert   = "assertVisible"
+	stepAssertN  = "assertNotVisible"
+	stepWait     = "waitForAnimationToEnd"
+	stepBack     = "back"
+	stepShot     = "takeScreenshot"
+	stepSwipe    = "swipe"
+	stepScroll   = "scroll"
+	stepErase    = "eraseText"
+	stepPress    = "pressKey"
+	stepClear    = "clearState"
+	stepStop     = "stopApp"
+	stepHideKbd  = "hideKeyboard"
+	stepOpenLink = "openLink"
+	stepScrollTo = "scrollUntilVisible"
 )
 
 func (s Step) Display() string {
 	switch s.Kind {
-	case stepLaunch, stepWait, stepBack, stepScroll:
+	case stepLaunch, stepWait, stepBack, stepScroll, stepHideKbd:
 		return s.Kind
+	case stepClear, stepStop:
+		return s.Kind
+	case stepOpenLink:
+		return s.Value
+	case stepScrollTo:
+		return s.Value
 	case stepInput, stepShot:
 		return strconv.Quote(s.Value)
 	case stepSwipe:
@@ -70,22 +83,61 @@ func (s Step) yamlLines() []string {
 	switch s.Kind {
 	case stepLaunch, stepWait, stepBack, stepScroll:
 		return []string{"- " + s.Kind}
+	case stepClear, stepStop:
+		if s.Value == "" {
+			return []string{"- " + s.Kind}
+		}
+		return []string{"- " + s.Kind + ":", "    appId: " + q}
+	case stepHideKbd:
+		return []string{"- " + s.Kind}
+	case stepOpenLink:
+		return []string{"- openLink: " + q}
+	case stepScrollTo:
+		lines := []string{"- scrollUntilVisible:", "    element:"}
+		if s.ByID {
+			lines = append(lines, "      id: "+q)
+		} else {
+			lines = append(lines, "      text: "+q)
+		}
+		if s.Direction != "" {
+			lines = append(lines, "    direction: "+strconv.Quote(s.Direction))
+		}
+		if s.TimeoutMS > 0 {
+			lines = append(lines, fmt.Sprintf("    timeout: %d", s.TimeoutMS))
+		}
+		return lines
 	case stepTap:
 		if s.Point != "" {
 			return []string{"- tapOn:", "    point: " + strconv.Quote(s.Point)}
 		}
 		if s.ByID {
-			return []string{"- tapOn:", "    id: " + q}
+			lines := []string{"- tapOn:", "    id: " + q}
+			if s.Index > 0 {
+				lines = append(lines, fmt.Sprintf("    index: %d", s.Index))
+			}
+			return lines
 		}
-		return []string{"- tapOn: " + q}
+		lines := []string{"- tapOn: " + q}
+		if s.Index > 0 {
+			lines = []string{"- tapOn:", "    text: " + q, fmt.Sprintf("    index: %d", s.Index)}
+		}
+		return lines
 	case stepAssert, stepAssertN:
 		if s.Point != "" {
 			return []string{"- " + s.Kind + ":", "    point: " + strconv.Quote(s.Point)}
 		}
 		if s.ByID {
-			return []string{"- " + s.Kind + ":", "    id: " + q}
+			lines := []string{"- " + s.Kind + ":", "    id: " + q}
+			if s.Index > 0 {
+				lines = append(lines, fmt.Sprintf("    index: %d", s.Index))
+			}
+			return lines
 		}
-		return []string{"- " + s.Kind + ": " + q}
+		lines := []string{"- " + s.Kind + ": " + q}
+		if s.Index > 0 {
+			lines = []string{"- " + s.Kind + ":", "    text: " + q, fmt.Sprintf("    index: %d", s.Index)}
+		}
+		return lines
 	case stepInput:
 		return []string{"- inputText: " + q}
 	case stepShot:
@@ -110,6 +162,7 @@ func (s Step) yamlLines() []string {
 type flow struct {
 	Name  string
 	AppID string
+	Tags  []string
 	Steps []Step
 }
 
@@ -125,10 +178,17 @@ func (f flow) yamlWithApp(id string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n", f.Name)
 	if app == "" {
-		b.WriteString("appId: \"\"\n---\n")
+		b.WriteString("appId: \"\"\n")
 	} else {
-		fmt.Fprintf(&b, "appId: %s\n---\n", app)
+		fmt.Fprintf(&b, "appId: %s\n", app)
 	}
+	if len(f.Tags) > 0 {
+		b.WriteString("tags:\n")
+		for _, tag := range f.Tags {
+			fmt.Fprintf(&b, "  - %s\n", strconv.Quote(tag))
+		}
+	}
+	b.WriteString("---\n")
 	if len(f.Steps) == 0 {
 		b.WriteString("# No steps yet — click an element in the device preview.\n")
 	}

@@ -200,6 +200,7 @@ func (r Rect) Contains(x, y int) bool {
 type UIElement struct {
 	Key       string `json:"key"`
 	Text      string `json:"text"`
+	Value     string `json:"value,omitempty"`
 	Desc      string `json:"desc"`
 	ID        string `json:"id"`
 	Class     string `json:"class"`
@@ -214,6 +215,8 @@ func (e UIElement) Label() string {
 	switch {
 	case e.Text != "":
 		return e.Text
+	case e.Value != "":
+		return e.Value
 	case e.Desc != "":
 		return e.Desc
 	case e.ID != "":
@@ -316,28 +319,50 @@ func parseHierarchy(raw []byte) (Hierarchy, error) {
 	return h, nil
 }
 
-// Hierarchy dumps and parses the current window hierarchy.
+// Hierarchy dumps and parses the current window hierarchy. During a window
+// transition uiautomator can return an empty file for a moment, so retry.
 func (c *adbClient) Hierarchy() (Hierarchy, error) {
 	const remote = "/sdcard/testmaster-window.xml"
-	if _, err := c.shell(20*time.Second, "uiautomator", "dump", remote); err != nil {
-		// Some OEM builds only accept the dump without a path.
-		if out, err2 := c.shell(20*time.Second, "uiautomator", "dump"); err2 == nil {
-			if i := strings.Index(string(out), "<?xml"); i >= 0 {
-				return parseHierarchy([]byte(string(out)[i:]))
-			}
+	var last error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			time.Sleep(350 * time.Millisecond)
 		}
-		return Hierarchy{}, err
+		if _, err := c.shell(20*time.Second, "uiautomator", "dump", remote); err != nil {
+			// Some OEM builds only accept the dump without a path.
+			if out, err2 := c.shell(20*time.Second, "uiautomator", "dump"); err2 == nil {
+				if i := strings.Index(string(out), "<?xml"); i >= 0 {
+					h, perr := parseHierarchy([]byte(string(out)[i:]))
+					if perr == nil {
+						return h, nil
+					}
+					last = perr
+					continue
+				}
+			}
+			last = err
+			continue
+		}
+		raw, err := c.run(20*time.Second, "exec-out", "cat", remote)
+		if err != nil {
+			last = err
+			continue
+		}
+		if i := strings.Index(string(raw), "<?xml"); i > 0 {
+			raw = raw[i:]
+		}
+		h, err := parseHierarchy(raw)
+		if err == nil {
+			_, _ = c.shell(5*time.Second, "rm", "-f", remote)
+			return h, nil
+		}
+		last = err
 	}
-	raw, err := c.run(20*time.Second, "exec-out", "cat", remote)
-	if err != nil {
-		return Hierarchy{}, err
-	}
-	if i := strings.Index(string(raw), "<?xml"); i > 0 {
-		raw = raw[i:]
-	}
-	h, err := parseHierarchy(raw)
 	_, _ = c.shell(5*time.Second, "rm", "-f", remote)
-	return h, err
+	if last == nil {
+		last = errors.New("uiautomator dump failed")
+	}
+	return Hierarchy{}, last
 }
 
 func (c *adbClient) Tap(x, y int) error {
@@ -442,6 +467,8 @@ func (c *adbClient) Key(name string) error {
 		code = "67"
 	case "POWER":
 		code = "26"
+	case "ESCAPE", "ESC":
+		code = "111"
 	case "APP_SWITCH", "RECENTS":
 		code = "187"
 	case "VOLUME_UP":
@@ -474,6 +501,15 @@ func (c *adbClient) Launch(pkg string) error {
 	if strings.TrimSpace(pkg) == "" {
 		return errors.New("app id is empty")
 	}
+	// Wake and unlock first: a cold device can otherwise launch the app behind
+	// the keyguard and every later assertion sees a black screen.
+	_, _ = c.shell(5*time.Second, "input", "keyevent", "KEYCODE_WAKEUP")
+	_, _ = c.shell(5*time.Second, "wm", "dismiss-keyguard")
+	time.Sleep(150 * time.Millisecond)
+	// A cold start avoids resuming the activity left over from the previous
+	// flow, which is what monkey does by itself.
+	_, _ = c.shell(10*time.Second, "am", "force-stop", pkg)
+	time.Sleep(250 * time.Millisecond)
 	_, err := c.shell(20*time.Second, "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1")
 	return err
 }
@@ -483,6 +519,29 @@ func (c *adbClient) Stop(pkg string) error {
 		return nil
 	}
 	_, err := c.shell(15*time.Second, "am", "force-stop", pkg)
+	return err
+}
+
+// Clear removes all app data. The app must be relaunched afterwards.
+func (c *adbClient) Clear(pkg string) error {
+	if strings.TrimSpace(pkg) == "" {
+		return errors.New("app id is empty")
+	}
+	_, err := c.shell(20*time.Second, "pm", "clear", pkg)
+	return err
+}
+
+// HideKeyboard sends BACK, which the IME consumes while it is visible.
+func (c *adbClient) HideKeyboard() error {
+	return c.Key("BACK")
+}
+
+func (c *adbClient) OpenLink(url string) error {
+	url = strings.TrimSpace(url)
+	if url == "" {
+		return errors.New("openLink URL is empty")
+	}
+	_, err := c.shell(15*time.Second, "am", "start", "-a", "android.intent.action.VIEW", "-d", url)
 	return err
 }
 
@@ -677,25 +736,39 @@ func stepForElement(kind string, el UIElement, all []UIElement, width, height in
 }
 
 func elementBySelector(all []UIElement, st Step) *UIElement {
-	var loose *UIElement
+	var exact, loose []*UIElement
 	for i := range all {
 		e := &all[i]
 		if st.ByID {
 			if e.ID == st.Value {
-				return e
+				exact = append(exact, e)
 			}
 			continue
 		}
-		if e.Text == st.Value || e.Desc == st.Value {
-			return e
-		}
-		if loose == nil && st.Value != "" &&
+		if e.Text == st.Value || e.Value == st.Value || e.Desc == st.Value {
+			exact = append(exact, e)
+		} else if st.Value != "" &&
 			(strings.Contains(strings.ToLower(e.Text), strings.ToLower(st.Value)) ||
+				strings.Contains(strings.ToLower(e.Value), strings.ToLower(st.Value)) ||
 				strings.Contains(strings.ToLower(e.Desc), strings.ToLower(st.Value))) {
-			loose = e
+			loose = append(loose, e)
 		}
 	}
-	return loose
+	pick := exact
+	if len(pick) == 0 {
+		pick = loose
+	}
+	if len(pick) == 0 {
+		return nil
+	}
+	idx := st.Index
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(pick) {
+		return nil
+	}
+	return pick[idx]
 }
 
 func parsePoint(s string, width, height int) (int, int, error) {

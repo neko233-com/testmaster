@@ -2,9 +2,17 @@
 /build/
 /.mygo/
 /dist/
+/.task/
 mygo_windows_*.syso
 *.syso
 /*.exe
+*.msi
+*.dmg
+*.deb
+*.rpm
+*.AppImage
+*.snap
+*.pkg.tar.zst
 
 # Test runs, screenshots and reports
 /artifacts/
@@ -13,6 +21,8 @@ mygo_windows_*.syso
 *.test
 *.out
 coverage.*
+*.prof
+*.pprof
 *.log
 
 # Local tooling and machine state

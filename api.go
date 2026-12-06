@@ -99,7 +99,7 @@ func (s *apiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"version": apiVersion,
 			"endpoints": []string{
 				"GET /v1/health", "GET /v1/devices", "GET /v1/screenshot?serial=",
-				"GET /v1/hierarchy?serial=", "POST /v1/tap", "POST /v1/swipe",
+				"GET /v1/hierarchy?serial=", "GET /v1/ocr?serial=", "POST /v1/tap", "POST /v1/swipe",
 				"POST /v1/input", "POST /v1/key", "POST /v1/launch", "POST /v1/stop",
 				"POST /v1/flow?appId=&serial=",
 			},
@@ -139,6 +139,19 @@ func (s *apiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, h)
+	case path == "/v1/ocr":
+		c := s.client(r.URL.Query().Get("serial"))
+		raw, _, err := c.Screenshot()
+		if err != nil {
+			writeAPIError(w, http.StatusServiceUnavailable, err.Error())
+			return
+		}
+		res, err := runOCR(raw)
+		if err != nil {
+			writeAPIError(w, http.StatusServiceUnavailable, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
 	case path == "/v1/tap":
 		var req struct {
 			Serial string `json:"serial"`

@@ -49,7 +49,7 @@ func TestADBViewRenders(t *testing.T) {
 	a := adbTestApp(t)
 	tt := ui.NewTester(a.view, 1440, 920)
 	tt.Frame()
-	for _, s := range []string{"Pixel 8", "com.example.notes", "Vision", "Live", "Refresh"} {
+	for _, s := range []string{"Pixel 8", "com.example.notes", "视觉", "实时", "刷新"} {
 		if !tt.HasText(s) {
 			t.Errorf("missing %q", s)
 		}
@@ -58,7 +58,7 @@ func TestADBViewRenders(t *testing.T) {
 	a.rightTab = 2
 	a.realSel = "0"
 	tt.Frame()
-	for _, s := range []string{"Sign in", "VISION NODE", "Tap element", "Assert visible"} {
+	for _, s := range []string{"Sign in", "视觉节点", "点击元素", "断言可见"} {
 		if !tt.HasText(s) {
 			t.Errorf("elements tab missing %q", s)
 		}

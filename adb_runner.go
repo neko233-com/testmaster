@@ -55,6 +55,44 @@ func sleepStep(d time.Duration) {
 	time.Sleep(d)
 }
 
+// ocrFindLine takes a screenshot and finds the nth rendered line containing
+// want. It is the visual fallback for surfaces with no uiautomator semantics.
+func ocrFindLine(c *adbClient, want string, index int) (*OCRLine, error) {
+	if strings.TrimSpace(want) == "" || !ocrAvailable() {
+		return nil, nil
+	}
+	png, _, err := c.Screenshot()
+	if err != nil {
+		return nil, err
+	}
+	return ocrFindLineInPNG(png, want, index)
+}
+
+func compactOCRText(s string) string {
+	return strings.ToLower(strings.Join(strings.Fields(s), ""))
+}
+
+func ocrFindLineInPNG(png []byte, want string, index int) (*OCRLine, error) {
+	if strings.TrimSpace(want) == "" || !ocrAvailable() {
+		return nil, nil
+	}
+	res, err := runOCR(png)
+	if err != nil {
+		return nil, err
+	}
+	lower := compactOCRText(want)
+	n := 0
+	for i := range res.Lines {
+		if strings.Contains(compactOCRText(res.Lines[i].Text), lower) {
+			if n == index {
+				return &res.Lines[i], nil
+			}
+			n++
+		}
+	}
+	return nil, nil
+}
+
 // execADBStep runs one step against a real device. It blocks; callers keep it
 // off the UI thread.
 func execADBStep(c *adbClient, appID string, st Step, shotDir string, index int) (bool, string, string) {
@@ -69,6 +107,40 @@ func execADBStep(c *adbClient, appID string, st Step, shotDir string, index int)
 		}
 		sleepStep(900 * time.Millisecond)
 		return true, "launchApp · " + pkg, ""
+
+	case stepClear:
+		pkg := strings.TrimSpace(st.Value)
+		if pkg == "" {
+			pkg = appID
+		}
+		if err := c.Clear(pkg); err != nil {
+			return false, "clearState · " + err.Error(), ""
+		}
+		return true, "clearState · " + pkg, ""
+
+	case stepStop:
+		pkg := strings.TrimSpace(st.Value)
+		if pkg == "" {
+			pkg = appID
+		}
+		if err := c.Stop(pkg); err != nil {
+			return false, "stopApp · " + err.Error(), ""
+		}
+		return true, "stopApp · " + pkg, ""
+
+	case stepHideKbd:
+		if err := c.HideKeyboard(); err != nil {
+			return false, "hideKeyboard · " + err.Error(), ""
+		}
+		sleepStep(200 * time.Millisecond)
+		return true, "hideKeyboard", ""
+
+	case stepOpenLink:
+		if err := c.OpenLink(st.Value); err != nil {
+			return false, "openLink · " + err.Error(), ""
+		}
+		sleepStep(600 * time.Millisecond)
+		return true, "openLink " + st.Value, ""
 
 	case stepTap:
 		w, h, err := c.ScreenSize()
@@ -92,6 +164,17 @@ func execADBStep(c *adbClient, appID string, st Step, shotDir string, index int)
 		}
 		el := elementBySelector(hier.Elements, st)
 		if el == nil {
+			// Visual fallback: some surfaces (games, WebViews, canvas, video)
+			// expose no accessibility nodes but do render readable text.
+			if line, oerr := ocrFindLine(c, st.Value, st.Index); oerr == nil && line != nil {
+				x := (line.X1 + line.X2) / 2
+				y := (line.Y1 + line.Y2) / 2
+				if err := c.Tap(x, y); err != nil {
+					return false, "tapOn · " + err.Error(), ""
+				}
+				sleepStep(350 * time.Millisecond)
+				return true, fmt.Sprintf("tapOn %s · OCR (%d,%d)", st.Display(), x, y), ""
+			}
 			return false, fmt.Sprintf("tapOn %s — element not found", st.Display()), ""
 		}
 		x, y := el.Bounds.Center()
@@ -143,6 +226,11 @@ func execADBStep(c *adbClient, appID string, st Step, shotDir string, index int)
 			}
 		} else {
 			found = elementBySelector(hier.Elements, st) != nil
+			if !found && !st.ByID {
+				if line, oerr := ocrFindLine(c, st.Value, st.Index); oerr == nil && line != nil {
+					found = true
+				}
+			}
 		}
 		if st.Kind == stepAssertN {
 			if found {
@@ -172,6 +260,37 @@ func execADBStep(c *adbClient, appID string, st Step, shotDir string, index int)
 	case stepWait:
 		sleepStep(700 * time.Millisecond)
 		return true, "waitForAnimationToEnd", ""
+
+	case stepScrollTo:
+		timeout := time.Duration(st.TimeoutMS) * time.Millisecond
+		if timeout <= 0 {
+			timeout = 10 * time.Second
+		}
+		deadline := time.Now().Add(timeout)
+		for attempt := 0; ; attempt++ {
+			if hier, err := c.Hierarchy(); err == nil {
+				if st.Point != "" || elementBySelector(hier.Elements, st) != nil {
+					return true, "scrollUntilVisible " + st.Display(), ""
+				}
+			}
+			if !st.ByID && attempt%2 == 0 {
+				if line, oerr := ocrFindLine(c, st.Value, st.Index); oerr == nil && line != nil {
+					return true, "scrollUntilVisible " + st.Display() + " · OCR", ""
+				}
+			}
+			if time.Now().After(deadline) {
+				return false, "scrollUntilVisible " + st.Display() + " — not found", ""
+			}
+			w, h, err := c.ScreenSize()
+			if err != nil {
+				return false, "scrollUntilVisible · " + err.Error(), ""
+			}
+			x1, y1, x2, y2 := scrollSwipeVector(st.Direction, w, h)
+			if err := c.Swipe(x1, y1, x2, y2, 350); err != nil {
+				return false, "scrollUntilVisible · " + err.Error(), ""
+			}
+			sleepStep(450 * time.Millisecond)
+		}
 
 	case stepSwipe, stepScroll:
 		w, h, err := c.ScreenSize()
@@ -232,6 +351,23 @@ func swipeVector(dir string, w, h int) (int, int, int, int) {
 		return w * 20 / 100, cy, w * 80 / 100, cy
 	default: // UP
 		return cx, h * 75 / 100, cx, h * 25 / 100
+	}
+}
+
+// scrollSwipeVector maps a content direction to a finger gesture: scrolling
+// down the page means swiping up.
+func scrollSwipeVector(dir string, w, h int) (int, int, int, int) {
+	switch strings.ToUpper(dir) {
+	case "DOWN":
+		return swipeVector("UP", w, h)
+	case "UP":
+		return swipeVector("DOWN", w, h)
+	case "LEFT":
+		return swipeVector("RIGHT", w, h)
+	case "RIGHT":
+		return swipeVector("LEFT", w, h)
+	default:
+		return swipeVector("UP", w, h)
 	}
 }
 

@@ -283,7 +283,7 @@ func TestSanitizeFile(t *testing.T) {
 }
 
 func TestParseFlowYAMLRejectsUnknown(t *testing.T) {
-	_, err := parseFlowYAML([]byte("appId: x\n---\n- runFlow: other.yaml\n"))
+	_, err := parseFlowYAML([]byte("appId: x\n---\n- foobar: other.yaml\n"))
 	if err == nil || !strings.Contains(err.Error(), "unsupported command") {
 		t.Fatalf("err = %v", err)
 	}

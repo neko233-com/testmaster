@@ -1,0 +1,11 @@
+# Android Settings smoke test
+appId: com.android.settings
+tags: [smoke, android]
+---
+- launchApp
+- assertVisible: "Network & internet"
+- tapOn: "Network & internet"
+- waitForAnimationToEnd
+- assertVisible: "Internet"
+- back
+- assertVisible: "Settings"
